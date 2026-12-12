@@ -1,33 +1,35 @@
-import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
-import { memberAddSchema } from '../validators/domain.js';
+import { beforeEach, describe, expect, jest, test } from '@jest/globals';
+import express from 'express';
+import request from 'supertest';
+import { validateBody, validateObjectIdParam } from '../middleware/validate.js';
+import { projectInvitationCreateSchema } from '../validators/domain.js';
+
+const requesterId = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+const recipientId = 'bbbbbbbbbbbbbbbbbbbbbbbb';
+const projectId = 'cccccccccccccccccccccccc';
+const invitationId = 'dddddddddddddddddddddddd';
+const organizationId = 'eeeeeeeeeeeeeeeeeeeeeeee';
 
 const mongooseMock = { startSession: jest.fn() };
+const senderMembership = { role: 'Member', status: 'active' };
+const recipientMembership = { role: 'Member', status: 'active' };
+const recipient = { id: recipientId, name: 'Taylor Member', email: 'taylor@example.test', status: 'active' };
 const modelMocks = {
-  Organization: { findById: jest.fn() },
-  OrganizationMembership: { findOne: jest.fn(), create: jest.fn() },
+  OrganizationMembership: { findOne: jest.fn() },
   User: { findOne: jest.fn() },
   ActivityLog: { create: jest.fn() },
   Notification: { create: jest.fn() },
-  Project: { findOne: jest.fn() }
+  Project: { findOne: jest.fn() },
+  ProjectInvitation: { updateMany: jest.fn(), exists: jest.fn(), create: jest.fn(), findOne: jest.fn(), find: jest.fn() }
 };
-const serviceMocks = {
-  activeMembership: jest.fn(),
-  legacyActivity: jest.fn(),
-  legacyComment: jest.fn(),
-  legacyFile: jest.fn(),
-  legacyId: value => String(value?.id || value?._id || value || ''),
-  legacyNotification: jest.fn(),
-  legacyProject: jest.fn(),
-  legacySprint: jest.fn(),
-  legacyTask: jest.fn(),
-  legacyUser: jest.fn((user, role) => ({ id: String(user.id), name: user.name, email: user.email, role })),
-  recordActivity: jest.fn(),
-  requireOrganization: jest.fn(),
-  requireProject: jest.fn()
-};
+const serviceMocks = { requireProject: jest.fn() };
 
-jest.unstable_mockModule('../models/identity.js', () => modelMocks);
 jest.unstable_mockModule('mongoose', () => ({ default: mongooseMock }));
+jest.unstable_mockModule('../models/identity.js', () => ({
+  Organization: {},
+  OrganizationMembership: modelMocks.OrganizationMembership,
+  User: modelMocks.User
+}));
 jest.unstable_mockModule('../models/collaboration.js', () => ({
   ActivityLog: modelMocks.ActivityLog,
   Comment: {},
@@ -40,231 +42,224 @@ jest.unstable_mockModule('../models/work.js', () => ({
   Task: {},
   Team: {}
 }));
+jest.unstable_mockModule('../models/projectInvitation.js', () => ({ ProjectInvitation: modelMocks.ProjectInvitation }));
 jest.unstable_mockModule('../services/domainService.js', () => serviceMocks);
 
-const { addProjectMember, acceptOrganizationInvitation } = await import('../controllers/workspaceController.js');
+const invitations = await import('../controllers/projectInvitationController.js');
 
-const organizationId = 'aaaaaaaaaaaaaaaaaaaaaaaa';
-const projectId = 'bbbbbbbbbbbbbbbbbbbbbbbb';
-const requesterId = 'cccccccccccccccccccccccc';
-const targetId = 'dddddddddddddddddddddddd';
-const targetUser = { id: targetId, name: 'Taylor Member', email: 'taylor@example.test', status: 'active' };
-
-function responseHarness() {
-  const res = {
-    status: jest.fn(),
-    json: jest.fn()
+function query(value) {
+  return {
+    session: jest.fn().mockResolvedValue(value),
+    select: jest.fn().mockReturnThis(),
+    then(resolve, reject) { return Promise.resolve(value).then(resolve, reject); }
   };
-  res.status.mockReturnValue(res);
-  return { res, next: jest.fn() };
 }
 
-function requestHarness(email = targetUser.email, role = 'Developer') {
+function listQuery(value) {
   return {
-    params: { projectId, organizationId },
-    user: { id: requesterId, name: 'Project Admin' },
-    validatedBody: { email, role }
+    sort: jest.fn().mockReturnThis(),
+    limit: jest.fn().mockReturnThis(),
+    populate: jest.fn().mockReturnThis(),
+    then(resolve, reject) { return Promise.resolve(value).then(resolve, reject); }
+  };
+}
+
+function invitationRecord(status = 'pending') {
+  return {
+    id: invitationId,
+    _id: invitationId,
+    project: projectId,
+    organization: organizationId,
+    inviter: requesterId,
+    recipient: recipientId,
+    proposedRole: 'Developer',
+    status,
+    createdAt: new Date(),
+    expiresAt: new Date(Date.now() + 60_000),
+    save: jest.fn().mockImplementation(async function save() { return this; })
   };
 }
 
 let project;
 let session;
+let app;
 
 beforeEach(() => {
   jest.clearAllMocks();
   project = {
-    _id: projectId,
     id: projectId,
+    _id: projectId,
     organization: organizationId,
-    name: 'Membership tests',
-    members: [],
-    save: jest.fn().mockResolvedValue(undefined),
-    populate: jest.fn(async function populateMembers() {
-      this.members = this.members.map(member => ({ ...member, user: targetUser }));
-      return this;
-    })
+    name: 'Invitation tests',
+    owner: requesterId,
+    members: [{ user: requesterId, role: 'Project Manager' }],
+    save: jest.fn().mockResolvedValue(undefined)
   };
-  serviceMocks.requireProject.mockResolvedValue({ project, membership: { role: 'Admin' } });
-  serviceMocks.activeMembership.mockResolvedValue({ status: 'active' });
   session = { withTransaction: jest.fn(async operation => operation()), endSession: jest.fn() };
   mongooseMock.startSession.mockResolvedValue(session);
-  modelMocks.Project.findOne.mockReturnValue({ session: jest.fn().mockResolvedValue(project) });
-  modelMocks.User.findOne.mockResolvedValue(targetUser);
-  modelMocks.OrganizationMembership.findOne.mockResolvedValue(null);
-  modelMocks.OrganizationMembership.create.mockResolvedValue({});
-  modelMocks.ActivityLog.create.mockResolvedValue({});
-  modelMocks.Notification.create.mockResolvedValue({});
+  serviceMocks.requireProject.mockResolvedValue({ project, membership: { role: 'Member' }, projectMember: project.members[0] });
+  modelMocks.Project.findOne.mockReturnValue(query(project));
+  modelMocks.User.findOne.mockReturnValue(query(recipient));
+  modelMocks.OrganizationMembership.findOne.mockImplementation(({ user }) =>
+    query(String(user) === recipientId ? recipientMembership : senderMembership)
+  );
+  modelMocks.ProjectInvitation.updateMany.mockResolvedValue({ modifiedCount: 0 });
+  modelMocks.ProjectInvitation.exists.mockReturnValue(query(null));
+  modelMocks.ProjectInvitation.create.mockImplementation(async ([document]) => [Object.assign(invitationRecord(), document)]);
+  modelMocks.ProjectInvitation.findOne.mockReturnValue(query(invitationRecord()));
+  modelMocks.ProjectInvitation.find.mockReturnValue(listQuery([invitationRecord()]));
+  modelMocks.ActivityLog.create.mockResolvedValue([]);
+  modelMocks.Notification.create.mockResolvedValue([]);
+
+  app = express();
+  app.use(express.json());
+  app.use((req, res, next) => {
+    const id = req.get('x-user-id') || requesterId;
+    req.user = { id, name: id === recipientId ? recipient.name : 'Morgan Manager' };
+    next();
+  });
+  app.post(
+    '/projects/:projectId/invitations',
+    validateObjectIdParam('projectId'),
+    validateBody(projectInvitationCreateSchema),
+    invitations.createProjectInvitation
+  );
+  app.get('/invitations', invitations.listRecipientInvitations);
+  app.post('/invitations/:invitationId/accept', validateObjectIdParam('invitationId'), invitations.acceptProjectInvitation);
+  app.post('/invitations/:invitationId/decline', validateObjectIdParam('invitationId'), invitations.declineProjectInvitation);
+  app.delete('/invitations/:invitationId', validateObjectIdParam('invitationId'), invitations.cancelProjectInvitation);
+  app.use((error, req, res, next) => res.status(error.status || 500).json({ code: error.code, message: error.message }));
 });
 
-afterEach(() => jest.clearAllMocks());
+describe('project invitation endpoints', () => {
+  test('recipient can see their invitation with project, inviter, role, date and status', async () => {
+    const response = await request(app)
+      .get('/invitations')
+      .set('x-user-id', recipientId)
+      .expect(200);
 
-describe('project membership lifecycle', () => {
-  test('adds an existing active organization member, persists the role, and returns the updated team', async () => {
-    const { res, next } = responseHarness();
-
-    await addProjectMember(requestHarness(), res, next);
-
-    expect(next).not.toHaveBeenCalled();
-    expect(project.save).toHaveBeenCalledTimes(1);
-    expect(project.save).toHaveBeenCalledWith({ session });
-    expect(modelMocks.Project.findOne).toHaveBeenCalledWith({
-      _id: project._id,
-      organization: organizationId,
-      archivedAt: null
+    expect(modelMocks.ProjectInvitation.find).toHaveBeenCalledWith({ recipient: recipientId });
+    expect(response.body.data[0]).toMatchObject({
+      projectId,
+      inviterId: requesterId,
+      role: 'Developer',
+      status: 'pending'
     });
-    expect(session.withTransaction).toHaveBeenCalledTimes(1);
-    expect(modelMocks.ActivityLog.create).toHaveBeenCalledWith(
-      [expect.objectContaining({ action: 'member_added', actor: requesterId })],
+    expect(response.body.data[0].createdAt).toBeDefined();
+  });
+
+  test('creates a pending invitation and leaves project membership unchanged', async () => {
+    const response = await request(app)
+      .post(`/projects/${projectId}/invitations`)
+      .send({ email: recipient.email, role: 'Developer' })
+      .expect(202);
+
+    expect(response.body.data).toMatchObject({ status: 'pending', role: 'Developer', recipientId });
+    expect(project.members).toHaveLength(1);
+    expect(modelMocks.ProjectInvitation.create).toHaveBeenCalledWith(
+      [expect.objectContaining({ status: 'pending', recipient: recipientId, proposedRole: 'Developer' })],
       { session }
     );
     expect(modelMocks.Notification.create).toHaveBeenCalledWith(
-      [expect.objectContaining({ recipient: targetId, relatedProject: projectId })],
+      [expect.objectContaining({ recipient: recipientId, type: 'project_invitation' })],
       { session }
     );
-    expect(project.members).toEqual([{ user: targetUser, role: 'Developer' }]);
-    expect(res.status).toHaveBeenCalledWith(201);
-    expect(res.json.mock.calls[0][0]).toMatchObject({
-      success: true,
-      message: 'Project member added.',
-      data: [{ user: { id: targetId, role: 'Developer' }, role: 'Developer' }]
-    });
-    expect(serviceMocks.activeMembership).toHaveBeenCalledWith(organizationId, targetId);
+    expect(session.withTransaction).toHaveBeenCalledTimes(1);
   });
 
-  test('records an invitation instead of granting project access to an inactive organization user', async () => {
-    serviceMocks.activeMembership.mockResolvedValue(null);
-    const { res, next } = responseHarness();
+  test('rejects duplicate pending invitations', async () => {
+    modelMocks.ProjectInvitation.exists.mockReturnValue(query({ id: invitationId }));
 
-    await addProjectMember(requestHarness(), res, next);
+    const response = await request(app)
+      .post(`/projects/${projectId}/invitations`)
+      .send({ email: recipient.email, role: 'Developer' })
+      .expect(409);
 
-    expect(next).not.toHaveBeenCalled();
-    expect(modelMocks.OrganizationMembership.create).toHaveBeenCalledWith({
-      organization: organizationId,
-      user: targetId,
-      role: 'Member',
-      status: 'invited',
-      invitedBy: requesterId,
-      joinedAt: null
-    });
-    expect(project.save).not.toHaveBeenCalled();
-    expect(res.status).toHaveBeenCalledWith(202);
-    expect(res.json.mock.calls[0][0].data).toMatchObject({
-      userId: targetId,
-      status: 'invited',
-      message: expect.stringMatching(/sign in and accept/i)
-    });
+    expect(response.body.code).toBe('INVITATION_PENDING');
+    expect(modelMocks.ProjectInvitation.create).not.toHaveBeenCalled();
   });
 
-  test('does not create another organization invitation when one is already pending', async () => {
-    serviceMocks.activeMembership.mockResolvedValue(null);
-    modelMocks.OrganizationMembership.findOne.mockResolvedValue({ status: 'invited' });
-    const { res, next } = responseHarness();
+  test('requires an active organization membership before creating a project invitation', async () => {
+    modelMocks.OrganizationMembership.findOne.mockImplementation(({ user }) =>
+      query(String(user) === recipientId ? null : senderMembership)
+    );
 
-    await addProjectMember(requestHarness(), res, next);
+    const response = await request(app)
+      .post(`/projects/${projectId}/invitations`)
+      .send({ email: recipient.email, role: 'Developer' })
+      .expect(409);
 
-    expect(next.mock.calls[0][0]).toMatchObject({ status: 409, code: 'INVITATION_PENDING' });
-    expect(modelMocks.OrganizationMembership.create).not.toHaveBeenCalled();
-    expect(project.save).not.toHaveBeenCalled();
+    expect(response.body.code).toBe('ORGANIZATION_MEMBERSHIP_REQUIRED');
+    expect(modelMocks.ProjectInvitation.create).not.toHaveBeenCalled();
   });
 
-  test('returns an actionable error for an email without a Karyon account', async () => {
-    modelMocks.User.findOne.mockResolvedValue(null);
-    const { res, next } = responseHarness();
-
-    await addProjectMember(requestHarness('new@example.test'), res, next);
-
-    expect(next.mock.calls[0][0]).toMatchObject({ status: 404, code: 'USER_NOT_FOUND' });
-    expect(next.mock.calls[0][0].message).toMatch(/register/i);
-    expect(project.save).not.toHaveBeenCalled();
-  });
-
-  test('rejects duplicate project membership without writing another member', async () => {
-    project.members.push({ user: targetId, role: 'Developer' });
-    const { res, next } = responseHarness();
-
-    await addProjectMember(requestHarness(), res, next);
-
-    expect(next.mock.calls[0][0]).toMatchObject({ status: 409, code: 'ALREADY_MEMBER' });
-    expect(project.save).not.toHaveBeenCalled();
-  });
-
-  test('reports a project that disappears between authorization and transactional write as a conflict', async () => {
-    modelMocks.Project.findOne.mockReturnValue({ session: jest.fn().mockResolvedValue(null) });
-    const { res, next } = responseHarness();
-
-    await addProjectMember(requestHarness(), res, next);
-
-    expect(next.mock.calls[0][0]).toMatchObject({ status: 409, code: 'PROJECT_CHANGED' });
-    expect(project.save).not.toHaveBeenCalled();
-    expect(modelMocks.ActivityLog.create).not.toHaveBeenCalled();
-    expect(modelMocks.Notification.create).not.toHaveBeenCalled();
-    expect(session.endSession).toHaveBeenCalledTimes(1);
-  });
-
-  test('rejects a requester who cannot manage the project', async () => {
+  test('rejects project invitation creation by a non-manager', async () => {
     serviceMocks.requireProject.mockRejectedValue(Object.assign(new Error('Forbidden'), { status: 403, code: 'FORBIDDEN' }));
-    const { res, next } = responseHarness();
 
-    await addProjectMember(requestHarness(), res, next);
+    await request(app)
+      .post(`/projects/${projectId}/invitations`)
+      .send({ email: recipient.email, role: 'Developer' })
+      .expect(403);
 
-    expect(next.mock.calls[0][0]).toMatchObject({ status: 403, code: 'FORBIDDEN' });
-    expect(modelMocks.User.findOne).not.toHaveBeenCalled();
+    expect(modelMocks.ProjectInvitation.create).not.toHaveBeenCalled();
   });
 
-  test('rejects invalid project roles at request validation', () => {
-    expect(memberAddSchema.safeParse({ email: targetUser.email, role: 'Organization Owner' }).success).toBe(false);
+  test('accepts only for the invited recipient and adds membership transactionally', async () => {
+    const invitation = invitationRecord();
+    modelMocks.ProjectInvitation.findOne.mockReturnValue(query(invitation));
+    app.post('/invitations/:invitationId/accept', validateObjectIdParam('invitationId'), invitations.acceptProjectInvitation);
+
+    const response = await request(app)
+      .post(`/invitations/${invitationId}/accept`)
+      .set('x-user-id', recipientId)
+      .send({})
+      .expect(200);
+
+    expect(response.body.data.status).toBe('accepted');
+    expect(project.members).toContainEqual({ user: recipientId, role: 'Developer' });
+    expect(project.save).toHaveBeenCalledWith({ session });
+    expect(invitation.status).toBe('accepted');
+    expect(invitation.save).toHaveBeenCalledWith({ session });
   });
 
-  test('prevents a non-admin project manager from assigning project manager privileges', async () => {
-    serviceMocks.requireProject.mockResolvedValue({ project, membership: { role: 'Member' } });
-    const { res, next } = responseHarness();
+  test('prevents a different user from accepting an invitation', async () => {
+    modelMocks.ProjectInvitation.findOne.mockReturnValue(query(null));
 
-    await addProjectMember(requestHarness(targetUser.email, 'Project Manager'), res, next);
+    const response = await request(app)
+      .post(`/invitations/${invitationId}/accept`)
+      .set('x-user-id', 'ffffffffffffffffffffffff')
+      .send({})
+      .expect(404);
 
-    expect(next.mock.calls[0][0]).toMatchObject({ status: 403, code: 'FORBIDDEN' });
+    expect(response.body.code).toBe('INVITATION_NOT_FOUND');
+    expect(project.members).toHaveLength(1);
+  });
+
+  test('decline changes invitation status without creating membership', async () => {
+    const invitation = invitationRecord();
+    modelMocks.ProjectInvitation.findOne.mockReturnValue(query(invitation));
+
+    await request(app)
+      .post(`/invitations/${invitationId}/decline`)
+      .set('x-user-id', recipientId)
+      .send({})
+      .expect(200);
+
+    expect(invitation.status).toBe('declined');
+    expect(project.members).toHaveLength(1);
     expect(project.save).not.toHaveBeenCalled();
   });
 
-  test('does not grant cross-organization users project access or let a non-admin invite them', async () => {
-    serviceMocks.activeMembership.mockResolvedValue(null);
-    serviceMocks.requireProject.mockResolvedValue({ project, membership: { role: 'Member' } });
-    const { res, next } = responseHarness();
+  test('only the inviter can cancel a pending invitation', async () => {
+    const invitation = invitationRecord();
+    modelMocks.ProjectInvitation.findOne.mockReturnValue(query(invitation));
 
-    await addProjectMember(requestHarness(), res, next);
+    const response = await request(app)
+      .delete(`/invitations/${invitationId}`)
+      .expect(200);
 
-    expect(serviceMocks.activeMembership).toHaveBeenCalledWith(organizationId, targetId);
-    expect(next.mock.calls[0][0]).toMatchObject({ status: 403, code: 'ORGANIZATION_ADMIN_REQUIRED' });
-    expect(modelMocks.OrganizationMembership.create).not.toHaveBeenCalled();
-    expect(project.save).not.toHaveBeenCalled();
-  });
-
-  test('activates only the signed-in invitee when they accept an organization invitation', async () => {
-    const invitedMembership = {
-      status: 'invited',
-      role: 'Admin',
-      joinedAt: null,
-      save: jest.fn().mockResolvedValue(undefined)
-    };
-    modelMocks.OrganizationMembership.findOne.mockResolvedValue(invitedMembership);
-    modelMocks.Organization.findById.mockReturnValue({ select: jest.fn().mockResolvedValue({ name: 'Karyon Labs' }) });
-    const req = { params: { organizationId }, user: { id: targetId } };
-    const { res, next } = responseHarness();
-
-    await acceptOrganizationInvitation(req, res, next);
-
-    expect(next).not.toHaveBeenCalled();
-    expect(modelMocks.OrganizationMembership.findOne).toHaveBeenCalledWith({
-      organization: organizationId,
-      user: targetId,
-      status: 'invited'
-    });
-    expect(invitedMembership.status).toBe('active');
-    expect(invitedMembership.role).toBe('Member');
-    expect(invitedMembership.joinedAt).toBeInstanceOf(Date);
-    expect(invitedMembership.save).toHaveBeenCalledTimes(1);
-    expect(res.json.mock.calls[0][0].data).toEqual({
-      organizationId,
-      organizationName: 'Karyon Labs'
-    });
+    expect(response.body.data.status).toBe('cancelled');
+    expect(invitation.cancelledAt).toBeInstanceOf(Date);
+    expect(invitation.save).toHaveBeenCalledWith({ session });
   });
 });

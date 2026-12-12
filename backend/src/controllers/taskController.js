@@ -31,8 +31,11 @@ export const listTasks = asyncHandler(async (req, res) => {
 });
 
 export const createTask = asyncHandler(async (req, res) => {
-  const { project } = await requireProject(req.params.projectId, req.user.id, { write: true });
   const input = taskCreateSchema.parse(req.body);
+  const { project } = await requireProject(req.params.projectId, req.user.id, {
+    write: true,
+    manage: Boolean(input.assigneeId)
+  });
   const assignee = await validateAssignee(project, input.assigneeId);
   const task = await Task.create({
     title: input.title,
@@ -59,8 +62,11 @@ export const getTask = asyncHandler(async (req, res) => {
 });
 
 export const updateTask = asyncHandler(async (req, res) => {
-  const { task, project } = await requireTask(req.params.taskId, req.user.id, { write: true });
   const input = taskUpdateSchema.parse(req.body);
+  const { task, project } = await requireTask(req.params.taskId, req.user.id, {
+    write: true,
+    manage: Object.hasOwn(input, 'assigneeId')
+  });
   if (Object.hasOwn(input, 'assigneeId')) task.assignee = await validateAssignee(project, input.assigneeId) || null;
   if (Object.hasOwn(input, 'deadline')) task.dueDate = input.deadline || null;
   for (const [field, value] of Object.entries(input)) {
@@ -96,7 +102,7 @@ export const changeStatus = asyncHandler(async (req, res) => {
 });
 
 export const changeAssignee = asyncHandler(async (req, res) => {
-  const { task, project } = await requireTask(req.params.taskId, req.user.id, { write: true });
+  const { task, project } = await requireTask(req.params.taskId, req.user.id, { write: true, manage: true });
   const assigneeId = await validateAssignee(project, req.body.assigneeId);
   task.assignee = assigneeId || null;
   await task.save();

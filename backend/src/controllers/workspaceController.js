@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import { Organization, OrganizationMembership, User } from '../models/identity.js';
 import { ActivityLog, Comment, Notification, ProjectFile } from '../models/collaboration.js';
 import { Project, Sprint, Task, Team } from '../models/work.js';
+import { ProjectInvitation } from '../models/projectInvitation.js';
 import { asyncHandler, success, AppError } from '../utils/errors.js';
 import { activeMembership, legacyActivity, legacyComment, legacyFile, legacyId, legacyNotification, legacyProject, legacySprint, legacyTask, legacyUser, recordActivity, requireOrganization, requireProject } from '../services/domainService.js';
 import { projectCreateSchema, projectUpdateSchema } from '../validators/domain.js';
@@ -10,6 +11,11 @@ import { projectCreateSchema, projectUpdateSchema } from '../validators/domain.j
 export const workspace = asyncHandler(async (req, res) => {
   const memberships = await OrganizationMembership.find({ user: req.user.id, status: 'active' }).populate('organization');
   const pendingMemberships = await OrganizationMembership.find({ user: req.user.id, status: 'invited' }).populate('organization', 'name');
+  const now = new Date();
+  await ProjectInvitation.updateMany(
+    { recipient: req.user.id, status: 'pending', expiresAt: { $lte: now } },
+    { $set: { status: 'expired', respondedAt: now } }
+  );
   const orgIds = memberships.map(membership => membership.organization.id);
   const projects = await Project.find({
     organization: { $in: orgIds },
@@ -25,7 +31,7 @@ export const workspace = asyncHandler(async (req, res) => {
   const organizationUsers = await OrganizationMembership.find({ organization: { $in: orgIds }, status: 'active' })
     .populate('user', 'name email jobTitle avatar');
   const distinctUsers = new Map(organizationUsers.filter(item => item.user).map(item => [String(item.user.id), legacyUser(item.user, item.role)]));
-  const [tasks, sprints, comments, notifications, files, activity, orgs] = await Promise.all([
+  const [tasks, sprints, comments, notifications, files, activity, orgs, projectInvitations] = await Promise.all([
     Task.find({ project: { $in: projectIds }, archivedAt: null }).sort({ position: 1, createdAt: 1 }),
     Sprint.find({ project: { $in: projectIds } }),
     Comment.find({ project: { $in: projectIds }, isHidden: { $ne: true } }).populate('author', 'name'),
@@ -37,7 +43,15 @@ export const workspace = asyncHandler(async (req, res) => {
       name: item.organization.name,
       ownerId: String(item.organization.owner),
       role: item.role
-    })))
+    }))),
+    ProjectInvitation.find({
+      $or: [
+        { recipient: req.user.id },
+        { project: { $in: projectIds }, inviter: req.user.id }
+      ]
+    }).sort({ createdAt: -1 }).limit(100)
+      .populate('project', 'name')
+      .populate('inviter', 'name email')
   ]);
   const orgNames = new Map(memberships.map(item => [String(item.organization.id), item.organization.name]));
   const data = {
@@ -54,6 +68,21 @@ export const workspace = asyncHandler(async (req, res) => {
     pendingInvitations: pendingMemberships.filter(item => item.organization).map(item => ({
       organizationId: String(item.organization.id),
       organizationName: item.organization.name
+    })),
+    projectInvitations: projectInvitations.map(invitation => ({
+      id: String(invitation.id),
+      projectId: String(invitation.project?.id || invitation.project?._id || invitation.project),
+      projectName: invitation.project?.name || '',
+      organizationId: String(invitation.organization),
+      inviterId: String(invitation.inviter?.id || invitation.inviter?._id || invitation.inviter),
+      inviterName: invitation.inviter?.name || '',
+      inviterEmail: invitation.inviter?.email || '',
+      role: invitation.proposedRole,
+      status: invitation.status,
+      createdAt: invitation.createdAt,
+      expiresAt: invitation.expiresAt,
+      respondedAt: invitation.respondedAt,
+      cancelledAt: invitation.cancelledAt
     }))
   };
   success(res, data);
@@ -126,93 +155,41 @@ export const projectMembers = asyncHandler(async (req, res) => {
   success(res, project.members.map(member => ({ user: legacyUser(member.user, member.role), role: member.role })));
 });
 
-export const addProjectMember = asyncHandler(async (req, res) => {
-  const { project, membership } = await requireProject(req.params.projectId, req.user.id, { manage: true, write: true });
-  const { email, role } = req.validatedBody;
-  const user = await User.findOne({ email: email.toLowerCase() });
-  if (!user) throw new AppError(404, 'USER_NOT_FOUND', 'No Karyon account uses that email. Ask them to register, then have an organization owner or admin invite them.');
-  if (user.status !== 'active') throw new AppError(400, 'ACCOUNT_DISABLED', 'That account is disabled and cannot be added to a project.');
-  if (role === 'Project Manager' && !['Owner', 'Admin'].includes(membership.role)) {
-    throw new AppError(403, 'FORBIDDEN', 'Only organization owners and admins can assign project manager privileges.');
+export const createOrganizationInvitation = asyncHandler(async (req, res) => {
+  const membership = await requireOrganization(req.params.organizationId, req.user.id);
+  if (!['Owner', 'Admin'].includes(membership.role)) {
+    throw new AppError(403, 'FORBIDDEN', 'Only organization owners and admins can invite organization members.');
   }
-  if (!await activeMembership(project.organization, user.id)) {
-    if (!['Owner', 'Admin'].includes(membership.role)) {
-      throw new AppError(403, 'ORGANIZATION_ADMIN_REQUIRED', 'Ask an organization owner or admin to invite this person. They must accept before they can be added to the project.');
-    }
-    const pending = await OrganizationMembership.findOne({
-      organization: project.organization,
+  const user = await User.findOne({ email: req.validatedBody.email.toLowerCase(), status: 'active' });
+  if (!user) throw new AppError(404, 'USER_NOT_FOUND', 'No active Kāryon account uses that email.');
+  const existing = await OrganizationMembership.findOne({ organization: req.params.organizationId, user: user.id });
+  if (existing?.status === 'active') throw new AppError(409, 'ALREADY_MEMBER', 'That person is already an organization member.');
+  if (existing?.status === 'invited') throw new AppError(409, 'INVITATION_PENDING', 'An organization invitation is already pending for this person.');
+  if (existing) {
+    existing.status = 'invited';
+    existing.role = 'Member';
+    existing.invitedBy = req.user.id;
+    existing.joinedAt = null;
+    await existing.save();
+  } else {
+    await OrganizationMembership.create({
+      organization: req.params.organizationId,
       user: user.id,
-      status: 'invited'
+      role: 'Member',
+      status: 'invited',
+      invitedBy: req.user.id,
+      joinedAt: null
     });
-    if (pending) {
-      throw new AppError(409, 'INVITATION_PENDING', 'This person already has a pending organization invitation. They must sign in and accept it before being added to the project.');
-    }
-    const priorMembership = await OrganizationMembership.findOne({
-      organization: project.organization,
-      user: user.id,
-      status: { $in: ['suspended', 'removed'] }
-    });
-    if (priorMembership) {
-      priorMembership.status = 'invited';
-      priorMembership.role = 'Member';
-      priorMembership.invitedBy = req.user.id;
-      priorMembership.joinedAt = null;
-      await priorMembership.save();
-    } else {
-      await OrganizationMembership.create({
-        organization: project.organization,
-        user: user.id,
-        role: 'Member',
-        status: 'invited',
-        invitedBy: req.user.id,
-        joinedAt: null
-      });
-    }
-    const message = 'Organization invitation recorded. The person must sign in and accept it before you can add them to the project. This app does not send invitation email.';
-    success(res, { userId: String(user.id), status: 'invited', message }, message, 202);
-    return;
   }
-  const session = await mongoose.startSession();
-  let updatedProject;
-  try {
-    await session.withTransaction(async () => {
-      updatedProject = await Project.findOne({
-        _id: project._id,
-        organization: project.organization,
-        archivedAt: null
-      }).session(session);
-      if (!updatedProject) {
-        throw new AppError(409, 'PROJECT_CHANGED', 'The project changed or became unavailable before the member could be added. Refresh the dashboard and try again.');
-      }
-      if (updatedProject.members.some(member => String(member.user) === String(user.id))) {
-        throw new AppError(409, 'ALREADY_MEMBER', 'That person is already on this project.');
-      }
-      updatedProject.members.push({ user: user.id, role });
-      await updatedProject.save({ session });
-      await ActivityLog.create([{
-        organization: updatedProject.organization,
-        project: updatedProject.id,
-        actor: req.user.id,
-        action: 'member_added',
-        entityType: 'project',
-        entityId: updatedProject.id,
-        summary: `added ${user.name} as ${role}`
-      }], { session });
-      await Notification.create([{
-        recipient: user.id,
-        organization: updatedProject.organization,
-        type: 'assignment',
-        title: 'Added to project',
-        message: `${req.user.name} added you to "${updatedProject.name}"`,
-        relatedProject: updatedProject.id,
-        actor: req.user.id
-      }], { session });
-    });
-  } finally {
-    await session.endSession();
-  }
-  await updatedProject.populate('members.user', 'name email jobTitle');
-  success(res, updatedProject.members.map(member => ({ user: legacyUser(member.user, member.role), role: member.role })), 'Project member added.', 201);
+  await Notification.create({
+    recipient: user.id,
+    organization: req.params.organizationId,
+    type: 'organization_invitation',
+    title: 'Organization invitation',
+    message: `${req.user.name} invited you to join an organization.`,
+    actor: req.user.id
+  });
+  success(res, { userId: String(user.id), status: 'invited' }, 'Organization invitation sent.', 202);
 });
 
 export const acceptOrganizationInvitation = asyncHandler(async (req, res) => {
@@ -230,30 +207,6 @@ export const acceptOrganizationInvitation = asyncHandler(async (req, res) => {
   success(res, { organizationId: String(req.params.organizationId), organizationName: organization?.name || '' }, 'Organization invitation accepted.');
 });
 
-export const removeProjectMember = asyncHandler(async (req, res) => {
-  const { project } = await requireProject(req.params.projectId, req.user.id, { manage: true, write: true });
-  const userId = req.params.userId;
-  if (!mongoose.Types.ObjectId.isValid(userId)) throw new AppError(400, 'INVALID_ID', 'Invalid userId.');
-  if (String(project.owner) === userId) throw new AppError(400, 'OWNER_CANNOT_BE_REMOVED', 'Transfer ownership before removing the project owner.');
-  const priorLength = project.members.length;
-  project.members = project.members.filter(member => String(member.user) !== userId);
-  if (priorLength === project.members.length) throw new AppError(404, 'NOT_FOUND', 'Project member not found.');
-  await project.save();
-  await Task.updateMany({ project: project.id, assignee: userId }, { $set: { assignee: null } });
-  await recordActivity({ organization: project.organization, project: project.id, actor: req.user.id, action: 'member_removed', entityType: 'project', entityId: project.id, summary: 'removed a member from the project' });
-  success(res, null, 'Project member removed.');
-});
-
-export const leaveProject = asyncHandler(async (req, res) => {
-  const { project } = await requireProject(req.params.projectId, req.user.id, { write: true });
-  if (String(project.owner) === String(req.user.id)) throw new AppError(400, 'OWNER_CANNOT_LEAVE', 'Transfer ownership before leaving this project.');
-  project.members = project.members.filter(member => String(member.user) !== String(req.user.id));
-  await project.save();
-  await Task.updateMany({ project: project.id, assignee: req.user.id }, { $set: { assignee: null } });
-  await recordActivity({ organization: project.organization, project: project.id, actor: req.user.id, action: 'member_left', entityType: 'project', entityId: project.id, summary: 'left the project' });
-  success(res, null, 'You left the project.');
-});
-
 export const organizationMembers = asyncHandler(async (req, res) => {
   await requireOrganization(req.params.organizationId, req.user.id);
   const memberships = await OrganizationMembership.find({ organization: req.params.organizationId, status: 'active' }).populate('user', 'name email jobTitle avatar');
@@ -269,6 +222,10 @@ export const updateOrganizationMember = asyncHandler(async (req, res) => {
   if (target.role === 'Owner') throw new AppError(400, 'OWNER_ROLE_PROTECTED', 'Organization ownership must be transferred through an ownership transfer flow.');
   if (!['Admin', 'Member', 'Viewer'].includes(req.body.role)) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid organization role.');
   if (req.body.role === 'Admin' && membership.role !== 'Owner') throw new AppError(403, 'FORBIDDEN', 'Only the organization owner can promote an admin.');
+  if (target.role === 'Admin' && req.body.role !== 'Admin') {
+    const adminCount = await OrganizationMembership.countDocuments({ organization: req.params.organizationId, role: 'Admin', status: 'active' });
+    if (adminCount === 1) throw new AppError(409, 'LAST_ADMIN_REQUIRED', 'Promote another active organization member to Admin before demoting the last administrator.');
+  }
   target.role = req.body.role;
   await target.save();
   success(res, { userId: String(target.user), role: target.role }, 'Organization membership updated.');
@@ -281,11 +238,30 @@ export const removeOrganizationMember = asyncHandler(async (req, res) => {
   const target = await OrganizationMembership.findOne({ organization: req.params.organizationId, user: req.params.userId, status: 'active' });
   if (!target) throw new AppError(404, 'NOT_FOUND', 'Organization member not found.');
   if (target.role === 'Owner' || String(target.user) === String(req.user.id)) throw new AppError(400, 'MEMBERSHIP_PROTECTED', 'The organization owner cannot be removed or leave through this route.');
+  if (target.role === 'Admin') {
+    const adminCount = await OrganizationMembership.countDocuments({ organization: req.params.organizationId, role: 'Admin', status: 'active' });
+    if (adminCount === 1) throw new AppError(409, 'LAST_ADMIN_REQUIRED', 'Promote another active organization member to Admin before removing the last administrator.');
+  }
+  const managedProjects = await Project.find({
+    organization: req.params.organizationId,
+    $or: [
+      { owner: target.user },
+      { members: { $elemMatch: { user: target.user, role: 'Project Manager' } } }
+    ]
+  }).select('_id').lean();
+  if (managedProjects.length) throw new AppError(409, 'PROJECT_HANDOVER_REQUIRED', 'Transfer project management responsibilities before removing this organization member.');
   target.status = 'removed';
   await target.save();
   await Project.updateMany({ organization: req.params.organizationId }, { $pull: { members: { user: target.user } } });
   await Team.updateMany({ organization: req.params.organizationId }, { $pull: { members: target.user } });
-  await Task.updateMany({ organization: req.params.organizationId, assignee: target.user }, { $set: { assignee: null } });
+  await ProjectInvitation.updateMany(
+    { organization: req.params.organizationId, recipient: target.user, status: 'pending' },
+    { $set: { status: 'expired', respondedAt: new Date() } }
+  );
+  await ProjectInvitation.updateMany(
+    { organization: req.params.organizationId, inviter: target.user, status: 'pending' },
+    { $set: { status: 'cancelled', respondedAt: new Date(), cancelledAt: new Date() } }
+  );
   success(res, null, 'Organization member removed.');
 });
 
@@ -320,17 +296,6 @@ export const updateOrganization = asyncHandler(async (req, res) => {
   if (!Object.keys(allowed).length) throw new AppError(400, 'VALIDATION_ERROR', 'No valid organization fields were provided.');
   const organization = await Organization.findByIdAndUpdate(req.params.organizationId, { $set: allowed }, { new: true, runValidators: true });
   success(res, organization, 'Organization updated.');
-});
-
-export const leaveOrganization = asyncHandler(async (req, res) => {
-  const membership = await requireOrganization(req.params.organizationId, req.user.id);
-  if (membership.role === 'Owner') throw new AppError(400, 'OWNER_CANNOT_LEAVE', 'Transfer organization ownership before leaving.');
-  membership.status = 'removed';
-  await membership.save();
-  await Project.updateMany({ organization: req.params.organizationId }, { $pull: { members: { user: req.user.id } } });
-  await Team.updateMany({ organization: req.params.organizationId }, { $pull: { members: req.user.id } });
-  await Task.updateMany({ organization: req.params.organizationId, assignee: req.user.id }, { $set: { assignee: null } });
-  success(res, null, 'You left the organization.');
 });
 
 export const listTeams = asyncHandler(async (req, res) => {

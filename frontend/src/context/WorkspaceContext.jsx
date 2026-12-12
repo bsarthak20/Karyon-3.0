@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 import { api } from '../services/api.js';
 
 const WorkspaceContext = createContext(null);
-const empty = { user: null, organizations: [], pendingInvitations: [], users: [], projects: [], tasks: [], sprints: [], comments: [], notifications: [], files: [], activity: [] };
+const empty = { user: null, organizations: [], pendingInvitations: [], projectInvitations: [], users: [], projects: [], tasks: [], sprints: [], comments: [], notifications: [], files: [], activity: [] };
 
 export function WorkspaceProvider({ children }) {
   const [workspace, setWorkspace] = useState(empty);
@@ -13,6 +13,7 @@ export function WorkspaceProvider({ children }) {
       user: data.user,
       organizations: data.organizations || [],
       pendingInvitations: data.pendingInvitations || [],
+      projectInvitations: data.projectInvitations || [],
       users: data.users || [],
       projects: data.projects || [],
       tasks: data.tasks || [],
@@ -29,6 +30,7 @@ export function WorkspaceProvider({ children }) {
       user: event.detail.user,
       organizations: event.detail.organizations || [],
       pendingInvitations: event.detail.pendingInvitations || [],
+      projectInvitations: event.detail.projectInvitations || [],
       users: event.detail.users || [],
       projects: event.detail.projects || [],
       tasks: event.detail.tasks || [],

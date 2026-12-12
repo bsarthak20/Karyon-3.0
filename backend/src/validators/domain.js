@@ -70,3 +70,14 @@ export const teamCreateSchema = z.object({ name: z.string().trim().min(1).max(12
 export const teamUpdateSchema = z.object({ name: z.string().trim().min(1).max(120).optional(), description: z.string().trim().max(2000).optional(), memberIds: z.array(z.string()).max(100).optional() }).strict().refine(value => Object.keys(value).length > 0, 'At least one field is required.');
 export const teamMemberSchema = z.object({ userId: z.string().min(1) }).strict();
 export const memberAddSchema = z.object({ email: z.string().trim().email(), role: z.enum(PROJECT_ROLES).default('Developer') }).strict();
+export const projectInvitationCreateSchema = memberAddSchema;
+export const organizationInvitationCreateSchema = z.object({ email: z.string().trim().email() }).strict();
+const objectId = z.string().regex(/^[a-f\d]{24}$/i);
+export const projectLeaveSchema = z.object({ managerId: objectId.optional() }).strict().default({});
+export const projectManagerTransferSchema = z.object({ managerId: objectId }).strict();
+export const organizationLeaveSchema = z.object({
+  ownerTransferUserId: objectId.optional(),
+  adminTransferUserId: objectId.optional(),
+  projectTransfers: z.array(z.object({ projectId: objectId, managerId: objectId }).strict()).max(100).optional().default([])
+}).strict().default({});
+export const organizationOwnershipTransferSchema = z.object({ userId: objectId }).strict();

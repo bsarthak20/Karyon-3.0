@@ -9,12 +9,15 @@ import { validateBody, validateObjectIdParam, validateQuery } from '../middlewar
 import { AppError } from '../utils/errors.js';
 import * as auth from '../controllers/authController.js';
 import * as workspace from '../controllers/workspaceController.js';
+import * as membership from '../controllers/membershipController.js';
+import * as invitations from '../controllers/projectInvitationController.js';
 import * as tasks from '../controllers/taskController.js';
 import * as sprints from '../controllers/sprintController.js';
 import * as collaboration from '../controllers/collaborationController.js';
 import { uploadDirectory } from '../controllers/collaborationController.js';
 import {
-  commentCreateSchema, memberAddSchema, organizationCreateSchema, organizationMemberUpdateSchema, projectCreateSchema, projectUpdateSchema,
+  commentCreateSchema, organizationInvitationCreateSchema, organizationCreateSchema, organizationLeaveSchema, organizationMemberUpdateSchema,
+  organizationOwnershipTransferSchema, projectCreateSchema, projectInvitationCreateSchema, projectLeaveSchema, projectManagerTransferSchema, projectUpdateSchema,
   sprintCreateSchema, sprintUpdateSchema, taskAssigneeSchema, taskCreateSchema, taskListQuerySchema, taskPositionSchema, taskStatusSchema, taskUpdateSchema,
   teamCreateSchema, teamMemberSchema, teamUpdateSchema
 } from '../validators/domain.js';
@@ -30,8 +33,10 @@ router.patch('/organizations/:organizationId', validateObjectIdParam('organizati
 router.get('/organizations/:organizationId/members', validateObjectIdParam('organizationId'), workspace.organizationMembers);
 router.patch('/organizations/:organizationId/members/:userId', validateObjectIdParam('organizationId'), validateObjectIdParam('userId'), validateBody(organizationMemberUpdateSchema), workspace.updateOrganizationMember);
 router.delete('/organizations/:organizationId/members/:userId', validateObjectIdParam('organizationId'), validateObjectIdParam('userId'), workspace.removeOrganizationMember);
+router.post('/organizations/:organizationId/invitations', validateObjectIdParam('organizationId'), validateBody(organizationInvitationCreateSchema), workspace.createOrganizationInvitation);
 router.post('/organizations/:organizationId/invitations/accept', validateObjectIdParam('organizationId'), workspace.acceptOrganizationInvitation);
-router.post('/organizations/:organizationId/leave', validateObjectIdParam('organizationId'), workspace.leaveOrganization);
+router.post('/organizations/:organizationId/transfer-ownership', validateObjectIdParam('organizationId'), validateBody(organizationOwnershipTransferSchema), membership.transferOrganizationOwnership);
+router.post('/organizations/:organizationId/leave', validateObjectIdParam('organizationId'), validateBody(organizationLeaveSchema), membership.leaveOrganization);
 router.get('/organizations/:organizationId/projects', validateObjectIdParam('organizationId'), workspace.organizationProjects);
 router.post('/organizations/:organizationId/projects', validateObjectIdParam('organizationId'), validateBody(projectCreateSchema), workspace.createProject);
 router.get('/organizations/:organizationId/teams', validateObjectIdParam('organizationId'), workspace.listTeams);
@@ -49,9 +54,16 @@ router.delete('/projects/:projectId', validateObjectIdParam('projectId'), worksp
 router.post('/projects/:projectId/archive', validateObjectIdParam('projectId'), workspace.archiveProject);
 router.get('/projects/:projectId/summary', validateObjectIdParam('projectId'), workspace.projectSummary);
 router.get('/projects/:projectId/members', validateObjectIdParam('projectId'), workspace.projectMembers);
-router.post('/projects/:projectId/members', validateObjectIdParam('projectId'), validateBody(memberAddSchema), workspace.addProjectMember);
-router.delete('/projects/:projectId/members/:userId', validateObjectIdParam('projectId'), validateObjectIdParam('userId'), workspace.removeProjectMember);
-router.post('/projects/:projectId/leave', validateObjectIdParam('projectId'), workspace.leaveProject);
+router.get('/projects/:projectId/invitations', validateObjectIdParam('projectId'), invitations.listProjectInvitations);
+router.post('/projects/:projectId/invitations', validateObjectIdParam('projectId'), validateBody(projectInvitationCreateSchema), invitations.createProjectInvitation);
+router.post('/projects/:projectId/members', validateObjectIdParam('projectId'), validateBody(projectInvitationCreateSchema), invitations.createProjectInvitation);
+router.delete('/projects/:projectId/members/:userId', validateObjectIdParam('projectId'), validateObjectIdParam('userId'), membership.removeProjectMember);
+router.post('/projects/:projectId/transfer-manager', validateObjectIdParam('projectId'), validateBody(projectManagerTransferSchema), membership.transferProjectManager);
+router.post('/projects/:projectId/leave', validateObjectIdParam('projectId'), validateBody(projectLeaveSchema), membership.leaveProject);
+router.get('/invitations', invitations.listRecipientInvitations);
+router.post('/invitations/:invitationId/accept', validateObjectIdParam('invitationId'), invitations.acceptProjectInvitation);
+router.post('/invitations/:invitationId/decline', validateObjectIdParam('invitationId'), invitations.declineProjectInvitation);
+router.delete('/invitations/:invitationId', validateObjectIdParam('invitationId'), invitations.cancelProjectInvitation);
 router.get('/projects/:projectId/activity', validateObjectIdParam('projectId'), workspace.projectActivity);
 router.get('/projects/:projectId/files', validateObjectIdParam('projectId'), collaboration.projectFiles);
 router.post('/projects/:projectId/files', collaboration.authorizeUpload, (req, res, next) => upload.single('file')(req, res, next), collaboration.uploadFile);

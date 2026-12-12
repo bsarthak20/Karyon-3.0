@@ -1,0 +1,7 @@
+.env
+node_modules/
+coverage/
+playwright-report/
+test-results/
+uploads/*
+!uploads/.gitkeep

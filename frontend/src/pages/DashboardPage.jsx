@@ -1,0 +1,222 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext.jsx';
+import { useWorkspace } from '../context/WorkspaceContext.jsx';
+import { api } from '../services/api.js';
+
+const STATUSES = ['To Do', 'In Progress', 'Code Review', 'Testing', 'Completed'];
+
+function initials(name = '') {
+  return name.split(' ').map(part => part[0]).filter(Boolean).slice(0, 2).join('').toUpperCase();
+}
+
+function Modal({ title, children, onClose, wide = false }) {
+  return (
+    <div className="modal-overlay open" onMouseDown={event => event.target === event.currentTarget && onClose()}>
+      <div className={`modal${wide ? ' modal-lg' : ''}`} role="dialog" aria-modal="true">
+        <div className="modal-head"><h3>{title}</h3><button className="modal-close" type="button" aria-label="Close modal" onClick={onClose}>×</button></div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export default function DashboardPage() {
+  const { projectId } = useParams();
+  const navigate = useNavigate();
+  const { user, logout } = useAuth();
+  const workspace = useWorkspace();
+  const { hydrate } = workspace;
+  const [modal, setModal] = useState(null);
+  const [activeTab, setActiveTab] = useState('board');
+  const [filters, setFilters] = useState({ assignee: '', priority: '', category: '' });
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [activeTaskId, setActiveTaskId] = useState(null);
+  const [search, setSearch] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (user) hydrate().catch(actionError => setError(actionError.message));
+  }, [user, hydrate]);
+
+  useEffect(() => {
+    const onExpired = () => navigate('/?auth=required');
+    window.addEventListener('karyon:session-expired', onExpired);
+    return () => window.removeEventListener('karyon:session-expired', onExpired);
+  }, [navigate]);
+
+  useEffect(() => {
+    const onKey = event => event.key === 'Escape' && setModal(null);
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+
+  const myProjects = useMemo(() => {
+    if (!workspace.projects || !user) return [];
+    return workspace.projects.filter(project => project.ownerId === user.id || project.members?.some(member => member.userId === user.id));
+  }, [workspace.projects, user]);
+
+  const currentProject = myProjects.find(project => project.id === projectId) || null;
+  const projectTasks = workspace.tasks.filter(task => task.projectId === projectId);
+  const projectMembers = currentProject?.members || [];
+  const memberUsers = projectMembers.map(member => workspace.users.find(item => item.id === member.userId)).filter(Boolean);
+  const unreadCount = workspace.notifications.filter(notification => !notification.read).length;
+
+  const perform = async (action) => {
+    setError('');
+    try {
+      await workspace.mutate(action);
+    } catch (actionError) {
+      setError(actionError.message);
+    }
+  };
+
+  const handleLogout = async () => {
+    await logout();
+    navigate('/');
+  };
+
+  const handleSearch = event => {
+    if (event.key !== 'Enter') return;
+    const query = search.trim().toLower();
+    if (!query) return;
+    const project = workspace.projects.find(item => item.name.toLowerCase().includes(query));
+    const task = workspace.tasks.find(item => item.title.toLower().includes(query));
+    if (project) navigate(`/dashboard/projects/${project.id}`);
+    else if (task) {
+      navigate(`/dashboard/projects/${task.projectId}`);
+      setActiveTaskId(task.id);
+      setModal('task');
+    }
+  };
+
+  const moveTask = async (taskId, status) => {
+    await perform(() => api.patch(`/tasks/${encodeURIComponent(taskId)}/status`, { status }));
+  };
+
+  const createProject = async event => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const organization = workspace.organizations[0];
+    if (!organization) return setError('You need an organization before creating a project.');
+    await perform(() => api.post(`/organizations/${encodeURIComponent(organization.id)}/projects`, {
+      name: form.get('name'), description: form.get('description'), startDate: form.get('startDate'), deadline: form.get('deadline'), visibility: form.get('visibility')
+    }));
+    setModal(null);
+  };
+
+  const createTask = async event => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    await perform(() => api.post(`/projects/${encodeURIComponent(projectId)}/tasks`, {
+      title: form.get('title'), description: form.get('description'), category: form.get('category'), priority: form.get('priority'),
+      assigneeId: form.get('assigneeId') || '', deadline: form.get('deadline') || ''
+    }));
+    setModal(null);
+  };
+
+  const createSprint = async event => {
+    event.preventEvent?.();
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const taskIds = form.getAll('taskIds');
+    await perform(() => api.post(`/projects/${encodeURIComponent(projectId)}/sprints`, {
+      name: form.get('name'), startDate: form.get('startDate') || null, endDate: form.get('endDate') || null, taskIds
+    }));
+    setModal(null);
+  };
+
+  const addMember = async event => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    await perform(() => api.post(`/projects/${encodeURIComponent(projectId)}/members`, { email: form.get('email'), role: form.get('role') }));
+  };
+
+  const removeMember = async memberId => {
+    await perform(() => api.delete(`/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(memberId)}`));
+  };
+
+  const uploadFile = async event => {
+    event.preventDefault();
+    const input = event.currentTarget.elements.file;
+    if (!input.files?.[0]) return setError('Choose a file.');
+    await perform(() => api.upload(`/projects/${encodeURIComponent(projectId)}/files`, input.files[0]));
+    setModal(null);
+  };
+
+  const activeTask = workspace.tasks.find(task => task.id === activeTaskId) || null;
+  const comments = workspace.comments.filter(comment => comment.taskId === activeTaskId);
+
+  const postComment = async event => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    await perform(() => api.post(`/tasks/${encodeURIComponent(activeTaskId)}/comments`, { content: form.get('content') }));
+  };
+
+  const markAllRead = async () => {
+    await perform(() => api.patch('/notifications/read-all', {}));
+  };
+
+  const sprintTransition = async (sprintId, action) => {
+    await perform(() => api.post(`/sprints/${encodeURIComponent(sprintId)}/${action}`, {}));
+  };
+
+  const renderOverview = () => {
+    const tasks = workspace.tasks.filter(task => myProjects.some(project => project.id === task.projectId));
+    const completed = tasks.filter(task => task.status === 'Completed').length;
+    const active = tasks.filter(task => task.status !== 'Completed').length;
+    const pct = tasks.length ? Math.round(completed / tasks.length * 100) : 0;
+    return (
+      <section className="view" id="view-overview">
+        {workspace.pendingInvitations.length > 0 && <section className="panel mt-24"><div className="panel-head"><h3>Organization invitations</h3></div><div>{workspace.pendingInvitations.map(invitation => <div className="deadline-row" key={invitation.organizationId}><div><div className="dtitle">{invitation.organizationName}</div><div className="dmeta">Pending organization invitation</div></div><button className="btn btn-outline btn-sm" onClick={() => perform(() => api.post(`/organizations/${invitation.organizationId}/invitations/accept`, {}))}>Accept</button></div>)}</div></section>}
+        <div className="stat-grid"><div className="stat-card"><span className="eyebrow">Total Projects</span><div className="stat-num">{myProjects.length}</div></div><div className="stat-card"><span className="eyebrow">Active Tasks</span><div className="stat-num">{active}</div></div><div className="stat-card"><span className="eyebrow">Completed Tasks</span><div className="stat-num up">{completed}</div></div><div className="stat-card"><span className="eyebrow">Overdue Tasks</span><div className="stat-num">{tasks.filter(task => task.status !== 'Completed' && task.deadline && new Date(task.deadline) < new Date()).length}</div></div></div>
+        <div className="two-col"><div className="panel"><div className="panel-head"><h3>Overall Progress</h3><span className="eyebrow muted">{pct}%</span></div><div className="panel-body" style={{ padding: 22 }}><div className="progress-track"><div className="progress-fill" style={{ width: `${pct}%` }} /></div></div></div><div className="panel"><div className="panel-head"><h3>Upcoming Deadlines</h3></div><div>{tasks.filter(task => task.status !== 'Completed' && task.deadline).sort((a, b) => new Date(a.deadline) - new Date(b.deadline)).slice(0, 6).map(task => <div className="deadline-row" key={task.id}><div><div className="dtitle">{task.title}</div><div className="dmeta">{workspace.projects.find(project => project.id === task.projectId)?.name}</div></div><span className="pill">{task.deadline}</span></div>)}</div></div></div>
+        <div className="panel mt-24"><div className="panel-head"><h3>Recent Activity</h3></div><div className="activity-feed">{workspace.activity.length ? workspace.activity.slice(0, 10).map(item => <div className="activity-row" key={item.id}><div className="activity-dot" /><div className="activity-text"><b>{item.userName}</b> {item.text}</div><div className="activity-time">{item.createdAt ? new Date(item.createdAt).toLocaleDateString() : ''}</div></div>) : <div className="empty-state">No activity yet.</div>}</div></div>
+      </section>
+    );
+  };
+
+  const renderProjects = () => (
+    <section className="view" id="view-projects">
+      <div className="project-grid">{myProjects.length ? myProjects.map(project => {
+        const tasks = workspace.tasks.filter(task => task.projectId === project.id);
+        const completed = tasks.filter(task => task.status === 'Completed').length;
+        const pct = tasks.length ? Math.round(completed / tasks.length * 100) : 0;
+        return <article className="project-card" key={project.id} onClick={() => navigate(`/dashboard/projects/${project.id}`)}><div className="pc-head"><span className="status-pill">{project.visibility || 'Team'}</span></div><h4>{project.name}</h4><p>{project.description || 'No description yet.'}</p><div className="pmeta"><span>{tasks.length} tasks · {pct}% done</span><span>{project.deadline || '—'}</span></div></article>;
+      }) : <div className="empty-state" style={{ gridColumn: '1/-1' }}>No projects yet. Start one to see it here.<br /><button className="btn btn-accent btn-sm" onClick={() => setModal('project')}>+ New Project</button></div>}</div>
+    </section>
+  );
+
+  const boardTasks = projectTasks.filter(task => (!filters.assignee || task.assigneeId === filters.assignee) && (!filters.priority || task.priority === filters.priority) && (!filters.category || task.category === filters.category));
+
+  const renderProject = () => {
+    if (!currentProject) return <section className="view"><div className="empty-state">Project not found or not accessible.</div></section>;
+    return (
+      <section className="view" id="view-project">
+        <div className="flex-between mb-16"><div><span className="eyebrow">{currentProject.organizationName || 'Project'}</span><h1 style={{ fontSize: 24, textTransform: 'none', fontFamily: 'Inter', fontWeight: 700, marginTop: 4 }}>{currentProject.name}</h1></div><div style={{ display: 'flex', gap: 10 }}><button className="btn btn-outline btn-sm" onClick={() => setModal('team')}>Manage Team</button><button className="btn btn-outline btn-sm" onClick={() => setModal('file')}>Upload File</button><button className="btn btn-accent btn-sm" onClick={() => setModal('task-create')}>+ New Task</button></div></div>
+        <div className="tabs">{['board','sprints','files','activity','analytics'].map(tab => <button className={`tab-btn${activeTab === tab ? ' active' : ''}`} key={tab} onClick={() => setActiveTab(tab)}>{tab[0].toUpperCase() + tab.slice(1)}</button>)}</div>
+        {activeTab === 'board' && <div className="pd-tab-panel"><div className="board-toolbar"><select value={filters.assignee} onChange={event => setFilters(current => ({ ...current, assignee: event.target.value }))}><option value="">All assignees</option>{memberUsers.map(member => <option value={member.id} key={member.id}>{member.name}</option>)}</select><select value={filters.priority} onChange={event => setFilters(current => ({ ...current, priority: event.target.value }))}><option value="">All priorities</option><option>Low</option><option>Medium</option><option>High</option></select><select value={filters.category} onChange={event => setFilters(current => ({ ...current, category: event.target.value }))}><option value="">All categories</option>{[...new Set(projectTasks.map(task => task.category).filter(Boolean))].map(category => <option key={category}>{category}</option>)}</select></div><div className="kanban-board">{STATUSES.map(status => { const tasks = boardTasks.filter(task => task.status === status); return <div className="kanban-column" key={status} onDragOver={event => event.preventDefault()} onDrop={event => moveTask(event.dataTransfer.getData('text/plain'), status)}><div className="kanban-col-head"><span className="colname">{status}</span><span className="colcount">{tasks.length}</span></div><div className="kanban-col-body">{tasks.map(task => { const assignee = workspace.users.find(item => item.id === task.assigneeId); return <article className="task-card" draggable key={task.id} onDragStart={event => event.dataTransfer.setData('text/plain', task.id)} onClick={() => { setActiveTaskId(task.id); setModal('task'); }}><span className="tcat">{task.category}</span><div className="ttitle">{task.title}</div><div className="task-meta"><span className={`pill pill-${task.priority?.toLowerCase()}`}>{task.priority}</span><div className="avatar" role="img" title={assignee?.name || 'Unassigned'} aria-label={assignee?.name || 'Unassigned'} style={{ width: 24, height: 24, fontSize: 10 }}>{assignee ? initials(assignee.name) : '?'}</div></div></article>; })}</div></div>; })}</div></div>}
+        {activeTab === 'sprints' && <div className="pd-tab-panel"><div className="flex-between mb-16"><span className="eyebrow muted">Sprint Planning</span><button className="btn btn-outline btn-sm" onClick={() => setModal('sprint')}>+ New Sprint</button></div><div>{workspace.sprints.filter(sprint => sprint.projectId === projectId).map(sprint => { const tasks = workspace.tasks.filter(task => sprint.taskIds?.includes(task.id)); const completed = tasks.filter(task => task.status === 'Completed').length; const pct = tasks.length ? Math.round(completed / tasks.length * 100) : 0; return <div className="sprint-card" key={sprint.id}><div className="sprint-head"><div><h4>{sprint.name}</h4><span className="sprint-dates">{sprint.startDate || '—'} → {sprint.endDate || '—'}</span></div><div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><span className="eyebrow">{pct}% complete</span>{sprint.status === 'planned' && <button className="btn btn-outline btn-sm" onClick={() => sprintTransition(sprint.id, 'start')}>Start</button>}{sprint.status === 'active' && <button className="btn btn-outline btn-sm" onClick={() => sprintTransition(sprint.id, 'complete')}>Complete</button>}<button className="btn btn-ghost btn-sm" onClick={() => perform(() => api.delete(`/sprints/${sprint.id}`))}>Delete</button></div></div><div className="progress-track"><div className="progress-fill" style={{ width: `${pct}%` }} /></div><div className="sprint-task-list">{tasks.length ? tasks.map(task => <div className="sprint-task-row" key={task.id}><span className="stitle">{task.title}</span><span className="pill">{task.priority}</span></div>) : <div className="text-muted">No tasks in this sprint.</div>}</div></div>; })}</div></div>}
+        {activeTab === 'files' && <div className="pd-tab-panel"><div className="panel"><div className="panel-head"><h3>Project Files</h3><button className="btn btn-outline btn-sm" onClick={() => setModal('file')}>Upload File</button></div><div className="file-list">{workspace.files.filter(file => file.projectId === projectId).map(file => <div className="file-row" key={file.id}><div className="file-icon">{file.type}</div><div><div className="file-name">{file.name}</div><button className="btn btn-ghost btn-sm" onClick={() => window.open(`${api.baseUrl}/files/${file.id}/download`, '_blank')}>Download</button><button className="btn btn-ghost btn-sm" onClick={() => perform(() => api.delete(`/files/${file.id}`))}>Delete</button></div></div>)}</div></div></div>}
+        {activeTab === 'activity' && <div className="pd-tab-panel"><div className="panel"><div className="panel-head"><h3>Activity Log</h3></div><div className="activity-feed">{workspace.activity.filter(item => item.projectId === projectId).map(item => <div className="activity-row" key={item.id}><div className="activity-dot" /><div className="activity-text"><b>{item.userName}</b> {item.text}</div><div className="activity-time">{item.createdAt ? new Date(item.createdAt).toLocaleDateString() : ''}</div></div>)}</div></div></div>}
+        {activeTab === 'analytics' && <div className="pd-tab-panel"><div className="analytics-grid"><div className="panel"><div className="panel-head"><h3>Task Status Breakdown</h3></div><div className="bar-chart">{STATUSES.map(status => { const count = projectTasks.filter(task => task.status === status).length; const max = Math.max(1, ...STATUSES.map(item => projectTasks.filter(task => task.status === item).length)); return <div className="bar-col" key={status}><span className="bar-value">{count}</span><div className="bar-fill" style={{ height: `${count / max * 100}%` }} /><span className="bar-label">{status}</span></div>; })}</div></div><div className="panel"><div className="panel-head"><h3>Project Stats</h3></div><div style={{ padding: 22, display: 'flex', flexDirection: 'column', gap: 14 }}>{[['Tasks',projectTasks.length],['Completed',projectTasks.filter(task => task.status === 'Completed').length],['In Progress',projectTasks.filter(task => task.status === 'In Progress').length],['Members',projectMembers.length]].map(([label, value]) => <div className="flex-between" key={label}><span className="text-muted">{label}</span><span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700 }}>{value}</span></div>)}</div></div></div></div>}
+      </section>
+    );
+  };
+
+  return (
+    <div className="dashboard-page">
+      <div className="app-shell">
+        <aside className="sidebar"><div className="brand"><span className="brand-name">KĀRYON</span><span><img src="/Logo2.png" alt="Karyon Logo" style={{ width: 20, height: 20, marginLeft: 4, verticalAlign: 'middle' }} /></span><span className="brand-sub">PROJECT LABS</span></div><nav className="sidebar-nav"><Link className={`sidebar-link${!projectId && window.location.pathname === '/dashboard' ? ' active' : ''}`} to="/dashboard"><span className="ic">◆</span> Overview</Link><Link className={`sidebar-link${window.location.pathname === '/dashboard/projects' ? ' active' : ''}`} to="/dashboard/projects"><span className="ic">▤</span> Projects</Link><div className="sidebar-section-label">Your Projects</div><div className="sidebar-project-list">{myProjects.map(project => <Link className={project.id === projectId ? 'active' : ''} to={`/dashboard/projects/${project.id}`} key={project.id}>{project.name}</Link>)}</div></nav><div className="sidebar-foot"><div className="user-chip"><div className="avatar">{initials(user?.name)}</div><div className="user-chip-info"><div className="user-chip-name">{user?.name}</div><div className="user-chip-role">{user?.role}</div></div></div><button className="btn btn-ghost btn-block" style={{ marginTop: 8, justifyContent: 'flex-start' }} onClick={handleLogout}>Log Out</button></div></aside>
+        <div className="main-area"><header className="topbar"><div className="topbar-title"><span className="eyebrow">Workspace</span><h1>{projectId ? currentProject?.name || 'Project' : window.location.pathname === '/dashboard/projects' ? 'All Projects' : 'Overview'}</h1></div><div className="topbar-actions"><div className="search-box"><input value={search} onChange={event => setSearch(event.target.value)} onKeyDown={handleSearch} placeholder="Search tasks, projects…" /></div><div className="bell-wrap"><button className="bell-btn" onClick={() => setNotificationsOpen(current => !current)}>🔔{unreadCount > 0 && <span className="bell-badge">{unreadCount}</span>}</button>{notificationsOpen && <div className="notif-panel open"><div className="notif-head"><span>Notifications</span><button className="btn btn-ghost btn-sm" onClick={markAllRead}>Mark all read</button></div>{workspace.notifications.map(notification => <div className={`notif-item${notification.read ? '' : ' unread'}`} key={notification.id} onClick={() => perform(() => api.patch(`/notifications/${notification.id}/read`, {}))}><div className="notif-text">{notification.text}</div></div>)}</div>}</div><button className="btn btn-accent" onClick={() => setModal('project')}>+ New Project</button></div></header>{error && <div className="form-error-banner" style={{ margin: 24 }}>{error}</div>}{projectId ? renderProject() : window.location.pathname === '/dashboard/projects' ? renderProjects() : renderOverview()}</div>
+      </div>
+
+      {modal === 'project' && <Modal title="New Project" onClose={() => setModal(null)}><form onSubmit={createProject}><div className="field"><label>Project name</label><input name="name" required /></div><div className="field"><label>Description</label><textarea name="description" /></div><div className="detail-grid"><div className="field"><label>Start date</label><input type="date" name="startDate" /></div><div className="field"><label>Deadline</label><input type="date" name="deadline" /></div></div><div className="field"><label>Visibility</label><select name="visibility"><option>Team</option><option>Private</option><option>Organization</option></select></div><button className="btn btn-accent btn-block" type="submit">Create Project</button></form></Modal>}
+      {modal === 'task-create' && <Modal title="New Task" onClose={() => setModal(null)}><form onSubmit={createTask}><div className="field"><label>Title</label><input name="title" required /></div><div className="field"><label>Description</label><textarea name="description" /></div><div className="detail-grid"><div className="field"><label>Category</label><select name="category"><option>Frontend</option><option>Backend</option><option>Testing</option></select></div><div className="field"><label>Priority</label><select name="priority"><option>Low</option><option selected>Medium</option><option>High</option></select></div><div className="field"><label>Assignee</label><select name="assigneeId"><option value="">Unassigned</option>{memberUsers.map(member => <option value={member.id} key={member.id}>{member.name}</option>)}</select></div><div className="field"><label>Deadline</label><input type="date" name="deadline" /></div></div><button className="btn btn-accent btn-block" type="submit">Create Task</button></form></Modal>}
+      {modal === 'task' && activeTask && <Modal title={activeTask.title} onClose={() => setModal(null)} wide><span className="eyebrow">{activeTask.category}</span><p className="text-muted" style={{ margin: '12px 0' }}>{activeTask.description}</p><div className="detail-grid"><div className="field"><label>Status</label><select value={activeTask.status} onChange={event => perform(() => api.patch(`/tasks/${activeTask.id}/status`, { status: event.target.value }))}>{STATUSES.map(status => <option key={status}>{status}</option>)}</select></div><div className="detail-block"><label>Priority</label><div className="val">{activeTask.priority}</div></div><div className="detail-block"><label>Assignee</label><div className="val">{workspace.users.find(item => item.id === activeTask.assigneeId)?.name || '—'}</div></div><div className="detail-block"><label>Deadline</label><div className="val">{activeTask.deadline || '—'}</div></div></div><div className="comment-list">{comments.map(comment => <div className="comment-row" key={comment.id}><div className="avatar">{initials(workspace.users.find(item => item.id === comment.authorId)?.name)}</div><div><b>{workspace.users.find(item => item.id === comment.authorId)?.name || 'Unknown'}</b><div>{comment.text}</div></div></div>)}</div><form onSubmit={postComment}><div className="comment-compose"><input name="content" placeholder="Write a comment… use @ to mention" required /><button className="btn btn-accent btn-sm" type="submit">Post</button></div></form></Modal>}
+      {modal === 'team' && <Modal title="Manage Team" onClose={() => setModal(null)}><div id="team-current-list" className="mb-16">{projectMembers.map(member => { const person = workspace.users.find(item => item.id === member.userId); if (!person) return null; return <div className="deadline-row" key={member.userId}><div className="user-chip" style={{ padding: 0 }}><div className="avatar">{initials(person.name)}</div><div className="user-chip-info"><div className="user-chip-name">{person.name}</div><div className="user-chip-role">{person.email}</div></div></div>{person.id !== user?.id && <button className="btn btn-outline btn-sm" onClick={() => removeMember(person.id)}>Remove</button>}</div>; })}</div><form onSubmit={addMember}><div className="field"><label>Email</label><input name="email" type="email" required /></div><div className="field"><label>Role</label><select name="role"><option>Developer</option><option>QA</option><option>Project Manager</option></select></div><button className="btn btn-outline btn-block" type="submit">Add Member</button></form></Modal>}
+      {modal === 'file' && <Modal title="Upload File" onClose={() => setModal(null)}><form onSubmit={uploadFile}><div className="field"><label>Choose file</label><input name="file" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.csv,.docx,.xlsx,.pptx" /></div><button className="btn btn-accent btn-block" type="submit">Attach File</button></form></Modal>}
+      {modal === 'sprint' && <Modal title="New Sprint" onClose={() => setModal(null)}><form onSubmit={createSprint}><div className="field"><label>Sprint name</label><input name="name" required /></div><div className="detail-grid"><div className="field"><label>Start date</label><input type="date" name="startDate" /></div><div className="field"><label>End date</label><input type="date" name="endDate" /></div></div><div className="field"><label>Tasks</label><div id="ns-task-checklist">{projectTasks.map(task => <label className="checkbox-row" key={task.id}><input type="checkbox" name="taskIds" value={task.id} /> {task.title}</label>)}</div></div><button className="btn btn-accent btn-block" type="submit">Create Sprint</button></form></Modal>}
+    </div>
+  );
+}

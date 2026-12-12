@@ -22,7 +22,17 @@ const modelMocks = {
   Project: { findOne: jest.fn() },
   ProjectInvitation: { updateMany: jest.fn(), exists: jest.fn(), create: jest.fn(), findOne: jest.fn(), find: jest.fn() }
 };
-const serviceMocks = { requireProject: jest.fn() };
+const serviceMocks = {
+  legacyId: value => {
+    if (value == null) return '';
+    if (typeof value === 'string') return value;
+    if (typeof value.toHexString === 'function') return value.toHexString();
+    if (typeof value.id === 'string') return value.id;
+    if (value._id != null) return serviceMocks.legacyId(value._id);
+    return String(value);
+  },
+  requireProject: jest.fn()
+};
 
 jest.unstable_mockModule('mongoose', () => ({ default: mongooseMock }));
 jest.unstable_mockModule('../models/identity.js', () => ({
@@ -157,7 +167,7 @@ describe('project invitation endpoints', () => {
     expect(response.body.data).toMatchObject({ status: 'pending', role: 'Developer', recipientId });
     expect(project.members).toHaveLength(1);
     expect(modelMocks.ProjectInvitation.create).toHaveBeenCalledWith(
-      [expect.objectContaining({ status: 'pending', recipient: recipientId, proposedRole: 'Developer' })],
+      [expect.objectContaining({ status: 'pending', recipient: recipientId, recipientEmail: recipient.email, proposedRole: 'Developer' })],
       { session }
     );
     expect(modelMocks.Notification.create).toHaveBeenCalledWith(
@@ -250,7 +260,7 @@ describe('project invitation endpoints', () => {
     expect(project.save).not.toHaveBeenCalled();
   });
 
-  test('only the inviter can cancel a pending invitation', async () => {
+  test('an authorized project manager can revoke and notify the recipient', async () => {
     const invitation = invitationRecord();
     modelMocks.ProjectInvitation.findOne.mockReturnValue(query(invitation));
 
@@ -260,6 +270,24 @@ describe('project invitation endpoints', () => {
 
     expect(response.body.data.status).toBe('cancelled');
     expect(invitation.cancelledAt).toBeInstanceOf(Date);
+    expect(invitation.revokedAt).toBeInstanceOf(Date);
+    expect(invitation.revokedBy).toBe(requesterId);
     expect(invitation.save).toHaveBeenCalledWith({ session });
+    expect(modelMocks.Notification.create).toHaveBeenCalledWith(
+      [expect.objectContaining({ recipient: recipientId, type: 'project_invitation_cancelled' })],
+      { session }
+    );
+  });
+
+  test('another project member cannot revoke a pending invitation', async () => {
+    modelMocks.ProjectInvitation.findOne.mockReturnValue(query(invitationRecord()));
+
+    const response = await request(app)
+      .delete(`/invitations/${invitationId}`)
+      .set('x-user-id', 'ffffffffffffffffffffffff')
+      .expect(403);
+
+    expect(response.body.code).toBe('FORBIDDEN');
+    expect(session.withTransaction).toHaveBeenCalledTimes(1);
   });
 });

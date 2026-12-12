@@ -131,6 +131,48 @@ describe('Dashboard invitation and membership controls', () => {
     expect(screen.getByRole('button', { name: 'Transfer management' })).toBeTruthy();
   });
 
+  test('requires confirmation to revoke and updates invitation history without adding a member', async () => {
+    const pending = {
+      id: 'invitation-3',
+      projectId: 'project-1',
+      projectName: 'Website refresh',
+      recipientId: 'other-user',
+      recipientEmail: 'taylor@example.test',
+      inviterId: currentUser.id,
+      inviterName: currentUser.name,
+      role: 'Developer',
+      status: 'pending',
+      createdAt: '2025-01-10T00:00:00.000Z',
+      expiresAt: '2025-02-09T00:00:00.000Z'
+    };
+    const state = workspace({
+      projects: [{
+        id: 'project-1',
+        orgId: 'org-1',
+        ownerId: 'manager-1',
+        name: 'Website refresh',
+        members: [{ userId: currentUser.id, role: 'Project Manager' }]
+      }]
+    });
+    let status = 'pending';
+    mocks.api.get.mockImplementation(path => path === '/projects/project-1/invitations' ? Promise.resolve([{ ...pending, status }]) : Promise.resolve([]));
+    mocks.api.delete.mockImplementation(async () => {
+      status = 'cancelled';
+      return { ...pending, status, revokedBy: currentUser.id };
+    });
+    const user = userEvent.setup();
+    renderDashboard('/dashboard/projects/project-1', state);
+    await user.click(screen.getByRole('button', { name: 'Manage Team' }));
+    await user.click(await screen.findByRole('button', { name: 'Revoke Invitation' }));
+
+    expect(screen.getByText(/They will no longer be able to accept it/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Revoke Invitation' }));
+
+    expect(mocks.api.delete).toHaveBeenCalledWith('/invitations/invitation-3');
+    expect(await screen.findByText(/Status: cancelled/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Revoke Invitation' })).toBeNull();
+  });
+
   test('hides invitation and removal controls from junior developers while allowing project departure', async () => {
     const state = workspace({
       projects: [{

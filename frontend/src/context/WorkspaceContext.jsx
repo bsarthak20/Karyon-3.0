@@ -8,12 +8,15 @@ export function WorkspaceProvider({ children }) {
   const [workspace, setWorkspace] = useState(empty);
 
   const hydrate = useCallback(async () => {
-    const data = await api.get('/workspace');
+    const [data, projectInvitations] = await Promise.all([
+      api.get('/workspace'),
+      api.get('/invitations')
+    ]);
     setWorkspace({
       user: data.user,
       organizations: data.organizations || [],
       pendingInvitations: data.pendingInvitations || [],
-      projectInvitations: data.projectInvitations || [],
+      projectInvitations: projectInvitations || [],
       users: data.users || [],
       projects: data.projects || [],
       tasks: data.tasks || [],
@@ -30,7 +33,7 @@ export function WorkspaceProvider({ children }) {
       user: event.detail.user,
       organizations: event.detail.organizations || [],
       pendingInvitations: event.detail.pendingInvitations || [],
-      projectInvitations: event.detail.projectInvitations || [],
+      projectInvitations: [],
       users: event.detail.users || [],
       projects: event.detail.projects || [],
       tasks: event.detail.tasks || [],

@@ -36,6 +36,8 @@ export default function DashboardPage() {
   const [error, setError] = useState('');
   const [organizationMembers, setOrganizationMembers] = useState([]);
   const [leaveOrganizationId, setLeaveOrganizationId] = useState('');
+  const [teamInvitations, setTeamInvitations] = useState([]);
+  const [revokeInvitationId, setRevokeInvitationId] = useState('');
 
   useEffect(() => {
     if (user) hydrate().catch(actionError => setError(actionError.message));
@@ -77,6 +79,12 @@ export default function DashboardPage() {
     currentProjectMember?.role === 'Project Manager' ||
     ['Owner', 'Admin'].includes(currentOrganization?.role)
   ));
+  useEffect(() => {
+    if (modal !== 'team' || !projectId || !canManageProject) return;
+    api.get(`/projects/${encodeURIComponent(projectId)}/invitations`)
+      .then(setTeamInvitations)
+      .catch(actionError => setError(actionError.message));
+  }, [modal, projectId, canManageProject]);
   const selectedOrganization = workspace.organizations.find(item => item.id === leaveOrganizationId);
   const managedOrganizationProjects = workspace.projects.filter(project =>
     project.orgId === leaveOrganizationId &&
@@ -87,8 +95,8 @@ export default function DashboardPage() {
   const perform = async (action) => {
     setError('');
     try {
-      await workspace.mutate(action);
-      return true;
+      const result = await workspace.mutate(action);
+      return result ?? true;
     } catch (actionError) {
       setError(actionError.message);
       return null;
@@ -121,7 +129,7 @@ export default function DashboardPage() {
   const createProject = async event => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const organization = selectedOrganization;
+    const organization = workspace.organizations[0];
     if (!organization) return setError('You need an organization before creating a project.');
     await perform(() => api.post(`/organizations/${encodeURIComponent(organization.id)}/projects`, {
       name: form.get('name'), description: form.get('description'), startDate: form.get('startDate'), deadline: form.get('deadline'), visibility: form.get('visibility')
@@ -152,8 +160,13 @@ export default function DashboardPage() {
 
   const addMember = async event => {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    await perform(() => api.post(`/projects/${encodeURIComponent(projectId)}/members`, { email: form.get('email'), role: form.get('role') }));
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const invitation = await perform(() => api.post(`/projects/${encodeURIComponent(projectId)}/invitations`, { email: form.get('email'), role: form.get('role') }));
+    if (invitation && invitation !== true) {
+      setTeamInvitations(current => [invitation, ...current.filter(item => item.id !== invitation.id)]);
+      formElement.reset();
+    }
   };
 
   const removeMember = async memberId => {
@@ -162,7 +175,19 @@ export default function DashboardPage() {
 
   const acceptProjectInvitation = invitationId => perform(() => api.post(`/invitations/${encodeURIComponent(invitationId)}/accept`, {}));
   const declineProjectInvitation = invitationId => perform(() => api.post(`/invitations/${encodeURIComponent(invitationId)}/decline`, {}));
-  const cancelProjectInvitation = invitationId => perform(() => api.delete(`/invitations/${encodeURIComponent(invitationId)}`));
+  const cancelProjectInvitation = async invitationId => {
+    const invitation = await perform(() => api.delete(`/invitations/${encodeURIComponent(invitationId)}`));
+    if (invitation && invitation !== true) {
+      setTeamInvitations(current => current.map(item => item.id === invitationId ? invitation : item));
+      setRevokeInvitationId('');
+      setModal('team');
+    }
+  };
+
+  const submitRevokeInvitation = event => {
+    event.preventDefault();
+    if (revokeInvitationId) cancelProjectInvitation(revokeInvitationId);
+  };
 
   const submitProjectLeave = async event => {
     event.preventDefault();
@@ -189,7 +214,7 @@ export default function DashboardPage() {
       projectId: project.id,
       managerId: form.get(`manager-${project.id}`)
     }));
-    const organization = workspace.organizations[0];
+    const organization = selectedOrganization;
     const currentOrganizationMember = organizationMembers.find(item => item.user.id === user?.id);
     const body = { projectTransfers };
     if (currentOrganizationMember?.role === 'Owner') body.ownerTransferUserId = form.get('ownerTransferUserId');
@@ -236,7 +261,7 @@ export default function DashboardPage() {
     return (
       <section className="view" id="view-overview">
         {workspace.pendingInvitations.length > 0 && <section className="panel mt-24"><div className="panel-head"><h3>Organization invitations</h3></div><div>{workspace.pendingInvitations.map(invitation => <div className="deadline-row" key={invitation.organizationId}><div><div className="dtitle">{invitation.organizationName}</div><div className="dmeta">Pending organization invitation</div></div><button className="btn btn-outline btn-sm" onClick={() => perform(() => api.post(`/organizations/${invitation.organizationId}/invitations/accept`, {}))}>Accept</button></div>)}</div></section>}
-        {workspace.projectInvitations.length > 0 && <section className="panel mt-24"><div className="panel-head"><h3>Project invitations</h3></div><div>{workspace.projectInvitations.map(invitation => <div className="deadline-row" key={invitation.id}><div><div className="dtitle">{invitation.projectName}</div><div className="dmeta">From {invitation.inviterName || 'Project manager'} · {invitation.role} · {invitation.createdAt ? new Date(invitation.createdAt).toLocaleDateString() : ''}</div><div className="dmeta">Status: {invitation.status}</div></div>{invitation.status === 'pending' && invitation.recipientId === user?.id && <div style={{ display: 'flex', gap: 8 }}><button className="btn btn-accent btn-sm" onClick={() => acceptProjectInvitation(invitation.id)}>Accept</button><button className="btn btn-outline btn-sm" onClick={() => declineProjectInvitation(invitation.id)}>Decline</button></div>}</div>)}</div></section>}
+        {workspace.projectInvitations.length > 0 && <section className="panel mt-24"><div className="panel-head"><h3>Project invitations</h3></div><div>{workspace.projectInvitations.map(invitation => <div className="deadline-row" key={invitation.id}><div><div className="dtitle">{invitation.projectName}</div>{invitation.projectDescription && <div className="dmeta">{invitation.projectDescription}</div>}<div className="dmeta">From {invitation.inviterName || 'Project manager'} · {invitation.role} · {invitation.createdAt ? new Date(invitation.createdAt).toLocaleDateString() : ''}</div><div className="dmeta">Status: {invitation.status}</div></div>{invitation.status === 'pending' && invitation.recipientId === user?.id && <div style={{ display: 'flex', gap: 8 }}><button className="btn btn-accent btn-sm" onClick={() => acceptProjectInvitation(invitation.id)}>Accept</button><button className="btn btn-outline btn-sm" onClick={() => declineProjectInvitation(invitation.id)}>Decline</button></div>}</div>)}</div></section>}
         {workspace.organizations.length > 0 && <section className="panel mt-24"><div className="panel-head"><h3>Organization membership</h3></div>{workspace.organizations.map(organization => <div className="deadline-row" key={organization.id}><div><div className="dtitle">{organization.name}</div><div className="dmeta">{organization.role}</div></div><button className="btn btn-outline btn-sm" onClick={() => { setOrganizationMembers([]); setLeaveOrganizationId(organization.id); setModal('leave-organization'); }}>Leave organization</button></div>)}</section>}
         <div className="stat-grid"><div className="stat-card"><span className="eyebrow">Total Projects</span><div className="stat-num">{myProjects.length}</div></div><div className="stat-card"><span className="eyebrow">Active Tasks</span><div className="stat-num">{active}</div></div><div className="stat-card"><span className="eyebrow">Completed Tasks</span><div className="stat-num up">{completed}</div></div><div className="stat-card"><span className="eyebrow">Overdue Tasks</span><div className="stat-num">{tasks.filter(task => task.status !== 'Completed' && task.deadline && new Date(task.deadline) < new Date()).length}</div></div></div>
         <div className="two-col"><div className="panel"><div className="panel-head"><h3>Overall Progress</h3><span className="eyebrow muted">{pct}%</span></div><div className="panel-body" style={{ padding: 22 }}><div className="progress-track"><div className="progress-fill" style={{ width: `${pct}%` }} /></div></div></div><div className="panel"><div className="panel-head"><h3>Upcoming Deadlines</h3></div><div>{tasks.filter(task => task.status !== 'Completed' && task.deadline).sort((a, b) => new Date(a.deadline) - new Date(b.deadline)).slice(0, 6).map(task => <div className="deadline-row" key={task.id}><div><div className="dtitle">{task.title}</div><div className="dmeta">{workspace.projects.find(project => project.id === task.projectId)?.name}</div></div><span className="pill">{task.deadline}</span></div>)}</div></div></div>
@@ -283,7 +308,61 @@ export default function DashboardPage() {
       {modal === 'project' && <Modal title="New Project" onClose={() => setModal(null)}><form onSubmit={createProject}><div className="field"><label>Project name</label><input name="name" required /></div><div className="field"><label>Description</label><textarea name="description" /></div><div className="detail-grid"><div className="field"><label>Start date</label><input type="date" name="startDate" /></div><div className="field"><label>Deadline</label><input type="date" name="deadline" /></div></div><div className="field"><label>Visibility</label><select name="visibility"><option>Team</option><option>Private</option><option>Organization</option></select></div><button className="btn btn-accent btn-block" type="submit">Create Project</button></form></Modal>}
       {modal === 'task-create' && <Modal title="New Task" onClose={() => setModal(null)}><form onSubmit={createTask}><div className="field"><label>Title</label><input name="title" required /></div><div className="field"><label>Description</label><textarea name="description" /></div><div className="detail-grid"><div className="field"><label>Category</label><select name="category"><option>Frontend</option><option>Backend</option><option>Testing</option></select></div><div className="field"><label>Priority</label><select name="priority"><option>Low</option><option selected>Medium</option><option>High</option></select></div>{canManageProject && <div className="field"><label>Assignee</label><select name="assigneeId"><option value="">Unassigned</option>{memberUsers.map(member => <option value={member.id} key={member.id}>{member.name}</option>)}</select></div>}<div className="field"><label>Deadline</label><input type="date" name="deadline" /></div></div><button className="btn btn-accent btn-block" type="submit">Create Task</button></form></Modal>}
       {modal === 'task' && activeTask && <Modal title={activeTask.title} onClose={() => setModal(null)} wide><span className="eyebrow">{activeTask.category}</span><p className="text-muted" style={{ margin: '12px 0' }}>{activeTask.description}</p><div className="detail-grid"><div className="field"><label>Status</label><select value={activeTask.status} onChange={event => perform(() => api.patch(`/tasks/${activeTask.id}/status`, { status: event.target.value }))}>{STATUSES.map(status => <option key={status}>{status}</option>)}</select></div><div className="detail-block"><label>Priority</label><div className="val">{activeTask.priority}</div></div>{canManageProject ? <div className="field"><label>Assignee</label><select value={activeTask.assigneeId || ''} onChange={event => perform(() => api.patch(`/tasks/${activeTask.id}/assignee`, { assigneeId: event.target.value }))}><option value="">Unassigned</option>{memberUsers.map(member => <option value={member.id} key={member.id}>{member.name}</option>)}</select></div> : <div className="detail-block"><label>Assignee</label><div className="val">{workspace.users.find(item => item.id === activeTask.assigneeId)?.name || '—'}</div></div>}<div className="detail-block"><label>Deadline</label><div className="val">{activeTask.deadline || '—'}</div></div></div><div className="comment-list">{comments.map(comment => <div className="comment-row" key={comment.id}><div className="avatar">{initials(workspace.users.find(item => item.id === comment.authorId)?.name)}</div><div><b>{workspace.users.find(item => item.id === comment.authorId)?.name || 'Unknown'}</b><div>{comment.text}</div></div></div>)}</div><form onSubmit={postComment}><div className="comment-compose"><input name="content" placeholder="Write a comment… use @ to mention" required /><button className="btn btn-accent btn-sm" type="submit">Post</button></div></form></Modal>}
-      {modal === 'team' && <Modal title="Manage Team" onClose={() => setModal(null)}><div id="team-current-list" className="mb-16">{projectMembers.map(member => { const person = workspace.users.find(item => item.id === member.userId); if (!person) return null; return <div className="deadline-row" key={member.userId}><div className="user-chip" style={{ padding: 0 }}><div className="avatar">{initials(person.name)}</div><div className="user-chip-info"><div className="user-chip-name">{person.name}</div><div className="user-chip-role">{person.email} · {member.role}</div></div></div>{canManageProject && person.id !== user?.id && person.id !== currentProject.ownerId && <button className="btn btn-outline btn-sm" onClick={() => removeMember(person.id)}>Remove</button>}</div>; })}</div>{canManageProject && <><div className="panel-head"><h4>Pending invitations</h4></div>{workspace.projectInvitations.filter(invitation => invitation.projectId === projectId && invitation.status === 'pending').map(invitation => <div className="deadline-row" key={invitation.id}><div><div className="dtitle">{invitation.recipientEmail || invitation.recipientName || 'Invited member'}</div><div className="dmeta">{invitation.role} · {invitation.createdAt ? new Date(invitation.createdAt).toLocaleDateString() : ''}</div></div>{invitation.inviterId === user?.id && <button className="btn btn-outline btn-sm" onClick={() => cancelProjectInvitation(invitation.id)}>Cancel</button>}</div>)}<form onSubmit={addMember}><div className="field"><label>Email</label><input name="email" type="email" required /></div><div className="field"><label>Role</label><select name="role"><option>Developer</option><option>QA</option><option>Project Manager</option></select></div><button className="btn btn-outline btn-block" type="submit">Send invitation</button></form></>}{(currentProjectMember || currentProject.ownerId === user?.id) && <div className="mt-24" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{canManageProject && <button className="btn btn-outline btn-sm" onClick={() => setModal('transfer-project')}>Transfer management</button>}<button className="btn btn-outline btn-sm" onClick={() => setModal('leave-project')}>Leave project</button></div>}</Modal>}
+      {modal === 'team' && <Modal title="Manage Team" onClose={() => setModal(null)}>
+        <div className="panel-head"><h4>Active members</h4></div>
+        <div id="team-current-list" className="mb-16">{projectMembers.map(member => {
+          const person = workspace.users.find(item => item.id === member.userId);
+          if (!person) return null;
+          return <div className="deadline-row" key={member.userId}>
+            <div className="user-chip" style={{ padding: 0 }}>
+              <div className="avatar">{initials(person.name)}</div>
+              <div className="user-chip-info">
+                <div className="user-chip-name">{person.name}</div>
+                <div className="user-chip-role">{person.email} · {member.role}</div>
+              </div>
+            </div>
+            {canManageProject && person.id !== user?.id && person.id !== currentProject.ownerId &&
+              <button className="btn btn-outline btn-sm" onClick={() => removeMember(person.id)}>Remove</button>}
+          </div>;
+        })}</div>
+        {canManageProject && <>
+          <div className="panel-head"><h4>Pending Invitations</h4></div>
+          {teamInvitations.filter(invitation => invitation.status === 'pending').map(invitation => <div className="deadline-row" key={invitation.id}>
+            <div>
+              <div className="dtitle">{invitation.recipientName || invitation.recipientEmail || 'Invited member'}</div>
+              <div className="dmeta">Proposed role: {invitation.role}</div>
+              <div className="dmeta">Invited by {invitation.inviterName || (invitation.inviterId === user?.id ? user.name : 'Project manager')} · {invitation.createdAt ? new Date(invitation.createdAt).toLocaleDateString() : ''}</div>
+              <div className="dmeta">Expires {invitation.expiresAt ? new Date(invitation.expiresAt).toLocaleDateString() : '—'} · Status: {invitation.status}</div>
+            </div>
+            <button className="btn btn-outline btn-sm" onClick={() => { setRevokeInvitationId(invitation.id); setModal('revoke-invitation'); }}>Revoke Invitation</button>
+          </div>)}
+          <form onSubmit={addMember}>
+            <div className="field"><label>Email</label><input name="email" type="email" required /></div>
+            <div className="field"><label>Role</label><select name="role"><option>Developer</option><option>QA</option><option>Project Manager</option></select></div>
+            <button className="btn btn-outline btn-block" type="submit">Send invitation</button>
+          </form>
+          {teamInvitations.some(invitation => invitation.status !== 'pending') && <>
+            <div className="panel-head mt-24"><h4>Invitation History</h4></div>
+            {teamInvitations.filter(invitation => invitation.status !== 'pending').map(invitation => <div className="deadline-row" key={invitation.id}>
+              <div>
+                <div className="dtitle">{invitation.recipientName || invitation.recipientEmail || 'Invited member'}</div>
+                <div className="dmeta">{invitation.role} · {invitation.createdAt ? new Date(invitation.createdAt).toLocaleDateString() : ''} · Status: {invitation.status}</div>
+              </div>
+            </div>)}
+          </>}
+        </>}
+        {(currentProjectMember || currentProject.ownerId === user?.id) && <div className="mt-24" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {canManageProject && <button className="btn btn-outline btn-sm" onClick={() => setModal('transfer-project')}>Transfer management</button>}
+          <button className="btn btn-outline btn-sm" onClick={() => setModal('leave-project')}>Leave project</button>
+        </div>}
+      </Modal>}
+      {modal === 'revoke-invitation' && <Modal title="Revoke Invitation" onClose={() => { setModal('team'); setRevokeInvitationId(''); }}>
+        <p className="text-muted">Revoke the pending invitation for {teamInvitations.find(item => item.id === revokeInvitationId)?.recipientEmail || 'this recipient'}? They will no longer be able to accept it.</p>
+        <form onSubmit={submitRevokeInvitation}>
+          <button className="btn btn-outline btn-block" type="button" onClick={() => { setModal('team'); setRevokeInvitationId(''); }}>Keep invitation</button>
+          <button className="btn btn-accent btn-block" type="submit">Revoke Invitation</button>
+        </form>
+      </Modal>}
       {modal === 'leave-project' && currentProject && <Modal title="Leave Project" onClose={() => setModal(null)}><form onSubmit={submitProjectLeave}><p className="text-muted">This removes only your project membership. Project history and organization membership are preserved.</p>{(currentProject.ownerId === user?.id || currentProjectMember?.role === 'Project Manager') ? <><p className="form-error-banner">You cannot leave this project while you are its Senior Project Manager. Transfer project management responsibilities to another member before leaving.</p><div className="field"><label>Transfer management to</label><select name="managerId" required defaultValue=""><option value="" disabled>Select a project member</option>{projectMembers.filter(member => member.userId !== user?.id && member.role !== 'Viewer').map(member => <option value={member.userId} key={member.userId}>{workspace.users.find(item => item.id === member.userId)?.name || member.userId}</option>)}</select></div></> : <p>Are you sure you want to leave this project?</p>}<button className="btn btn-accent btn-block" type="submit">Confirm and leave</button></form></Modal>}
       {modal === 'transfer-project' && currentProject && <Modal title="Transfer Project Management" onClose={() => setModal(null)}><form onSubmit={submitProjectManagerTransfer}><p className="text-muted">Choose an existing eligible project member to take over management responsibilities.</p><div className="field"><label>New project manager</label><select name="managerId" required defaultValue=""><option value="" disabled>Select a project member</option>{projectMembers.filter(member => member.userId !== user?.id && member.role !== 'Viewer').map(member => <option value={member.userId} key={member.userId}>{workspace.users.find(item => item.id === member.userId)?.name || member.userId}</option>)}</select></div><button className="btn btn-accent btn-block" type="submit">Transfer management</button></form></Modal>}
       {modal === 'leave-organization' && selectedOrganization && <Modal title="Leave Organization" onClose={() => setModal(null)} wide><form onSubmit={submitOrganizationLeave}><p className="text-muted">Leave {selectedOrganization.name}? Your organization and project memberships will be removed. Historical project activity and task attribution will be preserved.</p>{managedOrganizationProjects.map(project => <div className="field" key={project.id}><label>Transfer {project.name} management to</label><select name={`manager-${project.id}`} required defaultValue=""><option value="" disabled>Select an eligible project member</option>{project.members.filter(member => member.userId !== user?.id && member.role !== 'Viewer').map(member => <option value={member.userId} key={member.userId}>{workspace.users.find(item => item.id === member.userId)?.name || member.userId}</option>)}</select></div>)}{organizationMembers.find(item => item.user.id === user?.id)?.role === 'Owner' && <div className="field"><label>Transfer organization ownership to</label><select name="ownerTransferUserId" required defaultValue=""><option value="" disabled>Select an active organization member</option>{organizationMembers.filter(item => item.user.id !== user?.id && item.role !== 'Owner').map(item => <option value={item.user.id} key={item.user.id}>{item.user.name} · {item.role}</option>)}</select></div>}{organizationMembers.find(item => item.user.id === user?.id)?.role === 'Admin' && organizationMembers.filter(item => item.role === 'Admin').length === 1 && <div className="field"><label>Promote an organization member to Admin</label><select name="adminTransferUserId" required defaultValue=""><option value="" disabled>Select an active organization member</option>{organizationMembers.filter(item => item.user.id !== user?.id && item.role !== 'Owner').map(item => <option value={item.user.id} key={item.user.id}>{item.user.name} · {item.role}</option>)}</select></div>}<button className="btn btn-accent btn-block" type="submit">Confirm and leave organization</button></form></Modal>}

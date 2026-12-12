@@ -415,9 +415,13 @@ All paths below are relative to `/api/v1`. Unless marked public, auth routes are
 | `DELETE /projects/:projectId`; `POST /projects/:projectId/archive` | Soft archive; manager authorization. |
 | `GET /projects/:projectId/summary` | Task counts/progress. |
 | `GET /projects/:projectId/members` | Project membership. |
-| `POST /projects/:projectId/members` | Adds an active organization member; an Owner/Admin can instead record a pending organization invitation for an existing account. Project access requires acceptance and a later add. |
-| `POST /projects/:projectId/members` | Validated existing active organization user add. |
-| `DELETE /projects/:projectId/members/:userId` | Remove project member, clear task assignee. |
+| `GET/POST /projects/:projectId/invitations` | Lists invitation history / creates a pending project invitation; creation never changes project membership. |
+| `POST /projects/:projectId/members` | Compatibility alias for creating a pending project invitation; membership is created only on acceptance. |
+| `GET /invitations` | Authenticated recipient's invitation inbox and history. |
+| `POST /invitations/:invitationId/accept` | Recipient-only acceptance; transactionally changes invitation status and creates project membership. |
+| `POST /invitations/:invitationId/decline` | Recipient-only decline; does not create membership. |
+| `DELETE /invitations/:invitationId` | Authorized project manager revokes a pending invitation and notifies the recipient. |
+| `DELETE /projects/:projectId/members/:userId` | Remove a project member without deleting project history. |
 | `POST /projects/:projectId/leave` | Leave project; owner cannot leave. |
 | `GET /projects/:projectId/activity` | Project activity with bounded limit. |
 | `GET /projects/:projectId/files` | Project file metadata. |

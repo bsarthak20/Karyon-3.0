@@ -4,7 +4,7 @@ import { ActivityLog, Notification } from '../models/collaboration.js';
 import { Project } from '../models/work.js';
 import { ProjectInvitation } from '../models/projectInvitation.js';
 import { AppError, asyncHandler, success } from '../utils/errors.js';
-import { requireProject } from '../services/domainService.js';
+import { legacyId, requireProject } from '../services/domainService.js';
 
 const INVITATION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -19,21 +19,24 @@ function serializeInvitation(invitation) {
   const inviter = invitation.inviter;
   const recipient = invitation.recipient;
   return {
-    id: String(invitation.id || invitation._id),
-    projectId: String(project?.id || project?._id || invitation.project),
+    id: legacyId(invitation),
+    projectId: legacyId(project || invitation.project),
     projectName: project?.name || '',
-    organizationId: String(invitation.organization),
-    inviterId: String(inviter?.id || inviter?._id || invitation.inviter),
+    projectDescription: project?.description || '',
+    organizationId: legacyId(invitation.organization),
+    inviterId: legacyId(inviter || invitation.inviter),
     inviterName: inviter?.name || '',
-    recipientId: String(recipient?.id || recipient?._id || invitation.recipient),
+    recipientId: legacyId(recipient || invitation.recipient),
     recipientName: recipient?.name || '',
-    recipientEmail: recipient?.email || '',
+    recipientEmail: recipient?.email || invitation.recipientEmail || '',
     role: invitation.proposedRole,
     status: invitation.status,
     createdAt: invitation.createdAt,
     expiresAt: invitation.expiresAt,
     respondedAt: invitation.respondedAt,
-    cancelledAt: invitation.cancelledAt
+    cancelledAt: invitation.cancelledAt,
+    revokedAt: invitation.revokedAt,
+    revokedBy: legacyId(invitation.revokedBy)
   };
 }
 
@@ -50,7 +53,7 @@ export const listRecipientInvitations = asyncHandler(async (req, res) => {
   const invitations = await ProjectInvitation.find({ recipient: req.user.id })
     .sort({ createdAt: -1 })
     .limit(100)
-    .populate('project', 'name')
+    .populate('project', 'name description')
     .populate('inviter', 'name email');
   success(res, invitations.map(serializeInvitation));
 });
@@ -61,7 +64,7 @@ export const listProjectInvitations = asyncHandler(async (req, res) => {
   const invitations = await ProjectInvitation.find({ project: req.params.projectId })
     .sort({ createdAt: -1 })
     .limit(100)
-    .populate('project', 'name')
+    .populate('project', 'name description')
     .populate('inviter', 'name email')
     .populate('recipient', 'name email');
   success(res, invitations.map(serializeInvitation));
@@ -136,6 +139,7 @@ export const createProjectInvitation = asyncHandler(async (req, res) => {
         organization: currentProject.organization,
         inviter: req.user.id,
         recipient: recipient.id,
+        recipientEmail: recipient.email,
         proposedRole: role,
         status: 'pending',
         expiresAt: new Date(now.getTime() + INVITATION_LIFETIME_MS)
@@ -165,7 +169,16 @@ export const createProjectInvitation = asyncHandler(async (req, res) => {
   } finally {
     await session.endSession();
   }
-  success(res, serializeInvitation(invitation), 'Project invitation sent.', 202);
+  success(res, {
+    ...serializeInvitation(invitation),
+    projectName: project.name,
+    projectDescription: project.description || '',
+    inviterId: String(req.user.id),
+    inviterName: req.user.name,
+    recipientId: String(recipient.id),
+    recipientName: recipient.name,
+    recipientEmail: recipient.email
+  }, 'Project invitation sent.', 202);
 });
 
 async function respondToInvitation(req, res, status) {
@@ -271,11 +284,9 @@ export const declineProjectInvitation = asyncHandler(async (req, res) => {
 export const cancelProjectInvitation = asyncHandler(async (req, res) => {
   const invitation = await ProjectInvitation.findOne({
     _id: req.params.invitationId,
-    inviter: req.user.id,
     status: 'pending'
   });
-  if (!invitation) throw new AppError(404, 'INVITATION_NOT_FOUND', 'No pending invitation you sent was found.');
-  await requireProject(invitation.project, req.user.id, { manage: true });
+  if (!invitation) throw new AppError(404, 'INVITATION_NOT_FOUND', 'No pending project invitation was found.');
 
   const session = await mongoose.startSession();
   let cancelled;
@@ -283,23 +294,48 @@ export const cancelProjectInvitation = asyncHandler(async (req, res) => {
     await session.withTransaction(async () => {
       cancelled = await ProjectInvitation.findOne({
         _id: invitation.id,
-        inviter: req.user.id,
         status: 'pending',
         expiresAt: { $gt: new Date() }
       }).session(session);
       if (!cancelled) throw new AppError(409, 'INVITATION_CHANGED', 'This invitation is no longer pending.');
+      const project = await Project.findOne({
+        _id: cancelled.project,
+        organization: cancelled.organization,
+        archivedAt: null
+      }).session(session);
+      if (!project) throw new AppError(404, 'PROJECT_NOT_FOUND', 'The project is no longer available.');
+      const membership = await OrganizationMembership.findOne({
+        organization: project.organization,
+        user: req.user.id,
+        status: 'active'
+      }).session(session);
+      const projectMember = project.members.find(member => String(member.user) === String(req.user.id));
+      if (!membership || !isProjectManager(project, projectMember, membership, req.user.id)) {
+        throw new AppError(403, 'FORBIDDEN', 'Only an authorized project manager can revoke invitations.');
+      }
       cancelled.status = 'cancelled';
       cancelled.respondedAt = new Date();
       cancelled.cancelledAt = cancelled.respondedAt;
+      cancelled.revokedAt = cancelled.respondedAt;
+      cancelled.revokedBy = req.user.id;
       await cancelled.save({ session });
       await ActivityLog.create([{
         organization: cancelled.organization,
         project: cancelled.project,
         actor: req.user.id,
-        action: 'invitation_cancelled',
+        action: 'invitation_revoked',
         entityType: 'project_invitation',
         entityId: cancelled.id,
-        summary: 'cancelled a project invitation'
+        summary: 'revoked a project invitation'
+      }], { session });
+      await Notification.create([{
+        recipient: cancelled.recipient,
+        organization: cancelled.organization,
+        type: 'project_invitation_cancelled',
+        title: 'Project invitation cancelled',
+        message: `Your invitation to join "${project.name}" was cancelled.`,
+        relatedProject: project.id,
+        actor: req.user.id
       }], { session });
     });
   } finally {

@@ -683,8 +683,14 @@ const App = {
     button.textContent = 'Adding…';
     try {
       const { result, user } = await DB.addProjectMember(this.activeProjectId, email, role);
+      if (result?.status === 'pending') {
+        document.getElementById('team-add-email').value = '';
+        errEl.textContent = 'Invitation sent. This person will join the project only after accepting it.';
+        this.renderTeamList();
+        return;
+      }
       if (result?.status === 'invited') {
-        errEl.textContent = result.message;
+        errEl.textContent = result.message || 'Organization invitation sent.';
         this.renderTeamList();
         return;
       }

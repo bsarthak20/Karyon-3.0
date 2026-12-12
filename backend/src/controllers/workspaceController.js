@@ -3,7 +3,6 @@ import mongoose from 'mongoose';
 import { Organization, OrganizationMembership, User } from '../models/identity.js';
 import { ActivityLog, Comment, Notification, ProjectFile } from '../models/collaboration.js';
 import { Project, Sprint, Task, Team } from '../models/work.js';
-import { ProjectInvitation } from '../models/projectInvitation.js';
 import { asyncHandler, success, AppError } from '../utils/errors.js';
 import { activeMembership, legacyActivity, legacyComment, legacyFile, legacyId, legacyNotification, legacyProject, legacySprint, legacyTask, legacyUser, recordActivity, requireOrganization, requireProject } from '../services/domainService.js';
 import { projectCreateSchema, projectUpdateSchema } from '../validators/domain.js';
@@ -11,11 +10,6 @@ import { projectCreateSchema, projectUpdateSchema } from '../validators/domain.j
 export const workspace = asyncHandler(async (req, res) => {
   const memberships = await OrganizationMembership.find({ user: req.user.id, status: 'active' }).populate('organization');
   const pendingMemberships = await OrganizationMembership.find({ user: req.user.id, status: 'invited' }).populate('organization', 'name');
-  const now = new Date();
-  await ProjectInvitation.updateMany(
-    { recipient: req.user.id, status: 'pending', expiresAt: { $lte: now } },
-    { $set: { status: 'expired', respondedAt: now } }
-  );
   const orgIds = memberships.map(membership => membership.organization.id);
   const projects = await Project.find({
     organization: { $in: orgIds },
@@ -31,7 +25,7 @@ export const workspace = asyncHandler(async (req, res) => {
   const organizationUsers = await OrganizationMembership.find({ organization: { $in: orgIds }, status: 'active' })
     .populate('user', 'name email jobTitle avatar');
   const distinctUsers = new Map(organizationUsers.filter(item => item.user).map(item => [String(item.user.id), legacyUser(item.user, item.role)]));
-  const [tasks, sprints, comments, notifications, files, activity, orgs, projectInvitations] = await Promise.all([
+  const [tasks, sprints, comments, notifications, files, activity, orgs] = await Promise.all([
     Task.find({ project: { $in: projectIds }, archivedAt: null }).sort({ position: 1, createdAt: 1 }),
     Sprint.find({ project: { $in: projectIds } }),
     Comment.find({ project: { $in: projectIds }, isHidden: { $ne: true } }).populate('author', 'name'),
@@ -43,15 +37,7 @@ export const workspace = asyncHandler(async (req, res) => {
       name: item.organization.name,
       ownerId: String(item.organization.owner),
       role: item.role
-    }))),
-    ProjectInvitation.find({
-      $or: [
-        { recipient: req.user.id },
-        { project: { $in: projectIds }, inviter: req.user.id }
-      ]
-    }).sort({ createdAt: -1 }).limit(100)
-      .populate('project', 'name')
-      .populate('inviter', 'name email')
+    })))
   ]);
   const orgNames = new Map(memberships.map(item => [String(item.organization.id), item.organization.name]));
   const data = {
@@ -69,21 +55,6 @@ export const workspace = asyncHandler(async (req, res) => {
       organizationId: String(item.organization.id),
       organizationName: item.organization.name
     })),
-    projectInvitations: projectInvitations.map(invitation => ({
-      id: String(invitation.id),
-      projectId: String(invitation.project?.id || invitation.project?._id || invitation.project),
-      projectName: invitation.project?.name || '',
-      organizationId: String(invitation.organization),
-      inviterId: String(invitation.inviter?.id || invitation.inviter?._id || invitation.inviter),
-      inviterName: invitation.inviter?.name || '',
-      inviterEmail: invitation.inviter?.email || '',
-      role: invitation.proposedRole,
-      status: invitation.status,
-      createdAt: invitation.createdAt,
-      expiresAt: invitation.expiresAt,
-      respondedAt: invitation.respondedAt,
-      cancelledAt: invitation.cancelledAt
-    }))
   };
   success(res, data);
 });

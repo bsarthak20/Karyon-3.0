@@ -4,7 +4,7 @@ import { registerAccount, uniqueEmail } from './helpers.js';
 test('unauthenticated dashboard access redirects to sign-in and displays form validation', async ({ page }) => {
   await page.goto('/dashboard.html');
   await expect(page).toHaveURL(/index\.html\?auth=required/);
-  await expect(page.locator('#login-overlay')).toHaveClass(/open/);
+  await expect(page.locator('#login-overlay')).toHaveClass(/open/); 
 
   await page.locator('#switch-to-signup').click();
   await page.locator('#signup-form button[type="submit"]').click();

@@ -4,13 +4,13 @@ import DashboardPage from './pages/DashboardPage.jsx';
 import NotFoundPage from './pages/NotFoundPage.jsx';
 import { useAuth } from './context/AuthContext.jsx';
 
-// function ProtectedRoute({ children }) {
-//   const { user, restoring } = useAuth();
-//   const location = useLocation();
-//   if (restoring) return <div className="dashboard-page"><div className="empty-state">Restoring your workspace…</div></div>;
-//   if (!user) return <Navigate to="/?auth=required" replace state={{ from: location.pathname }} />;
-//   return children;
-// }
+function ProtectedRoute({ children }) {
+  const { user, restoring } = useAuth();
+  const location = useLocation();
+  if (restoring) return <div className="dashboard-page"><div className="empty-state">Restoring your workspace…</div></div>;
+  if (!user) return <Navigate to="/?auth=required" replace state={{ from: location.pathname }} />;
+  return children;
+}
 
 export default function App() {
   return (

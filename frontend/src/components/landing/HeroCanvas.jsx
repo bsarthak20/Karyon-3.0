@@ -85,9 +85,9 @@ export default function HeroCanvas() {
     animate();
 
     return () => {
-      window.cancelAnimationFrame(frame);
-      window.removeEventListener('resize', resize);
-      window.removeEventListener('mousemove', onMouseMove);
+      // window.cancelAnimationFrame(frame);
+      // window.removeEventListener('resize', resize);
+      // window.removeEventListener('mousemove', onMouseMove);
       scene.traverse(object => {
         if (object.geometry) object.geometry.dispose();
         if (object.material) {

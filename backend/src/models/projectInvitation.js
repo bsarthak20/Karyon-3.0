@@ -4,8 +4,8 @@ import { PROJECT_ROLES } from '../constants/domain.js';
 const { Schema, model } = mongoose;
 
 const projectInvitationSchema = new Schema({
-  // project: { type: Schema.Types.ObjectId, ref: 'Project', required: true, index: true },
-  // organization: { type: Schema.Types.ObjectId, ref: 'Organization', required: true, index: true },
+  project: { type: Schema.Types.ObjectId, ref: 'Project', required: true, index: true },
+  organization: { type: Schema.Types.ObjectId, ref: 'Organization', required: true, index: true },
   inviter: { type: Schema.Types.ObjectId, ref: 'User', required: true },
   recipient: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
   recipientEmail: { type: String, trim: true, lowercase: true, maxlength: 254, default: '' },

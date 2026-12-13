@@ -555,17 +555,17 @@ const App = {
     });
   },
 
-  async handleAddComment() {
-    const input = document.getElementById('td-comment-input');
-    const text = input.value.trim();
-    if (!text) return;
-    const task = DB.getTask(this.activeTaskId);
+  // async handleAddComment() {
+  //   const input = document.getElementById('td-comment-input');
+  //   const text = input.value.trim();
+  //   if (!text) return;
+  //   const task = DB.getTask(this.activeTaskId);
 
-    await DB.createComment(task.id, text);
-    input.value = '';
-    this.renderComments(task.id);
-    this.updateBellBadge();
-  },
+  //   await DB.createComment(task.id, text);
+  //   input.value = '';
+  //   this.renderComments(task.id);
+  //   this.updateBellBadge();
+  // },
 
   /* ================= TEAM ================= */
   openTeamModal() {

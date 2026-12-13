@@ -15,13 +15,13 @@ const App = {
   dangerAction: null,
   boardFilters: { assignee: '', priority: '', category: '' },
 
-  async init() {
-    try {
-      if (!await Auth.requireAuth()) return;
-    } catch (error) {
-      this.toast(`Unable to load your workspace: ${error.message}`);
-      return;
-    }
+  // async init() {
+  //   try {
+  //     if (!await Auth.requireAuth()) return;
+  //   } catch (error) {
+  //     this.toast(`Unable to load your workspace: ${error.message}`);
+  //     return;
+  //   }
     this.currentUser = DB.currentUser();
     this.renderSidebarUser();
     this.renderSidebarProjects();

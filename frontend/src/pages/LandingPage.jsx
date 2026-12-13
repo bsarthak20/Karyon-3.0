@@ -4,24 +4,24 @@ import HeroCanvas from '../components/landing/HeroCanvas.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { api } from '../services/api.js';
 
-// const featureCards = [
- // ['01', 'Projects', 'Scope work with descriptions, timelines, ownership, and a defined team.'],
-  // ['02', 'Teams', 'Keep structure clear with accountable roles and shared visibility.'],
-  // ['03', 'Tasks', 'Track priorities, deadlines, status and handoff in a single source of truth.'],
-  // ['04', 'Kanban', 'Move work across clear execution stages without losing context.'],
-  // ['05', 'Sprints', 'Bundle effort into focused delivery cycles with visible progress.'],
-  // ['06', 'Collaboration', 'Keep discussion, decisions and follow-up connected to the actual work.'],
-  // ['07', 'Notifications', 'Surface assignment changes, comments and deadlines before they slip.'],
-  // ['08', 'Files', 'Attach deliverables and docs to the project or task that depends on them.'],
-  // ['09', 'Analytics', 'Turn project movement into operational clarity for teams and leaders.']
-// ];
+const featureCards = [
+ ['01', 'Projects', 'Scope work with descriptions, timelines, ownership, and a defined team.'],
+  ['02', 'Teams', 'Keep structure clear with accountable roles and shared visibility.'],
+  ['03', 'Tasks', 'Track priorities, deadlines, status and handoff in a single source of truth.'],
+  ['04', 'Kanban', 'Move work across clear execution stages without losing context.'],
+  ['05', 'Sprints', 'Bundle effort into focused delivery cycles with visible progress.'],
+  ['06', 'Collaboration', 'Keep discussion, decisions and follow-up connected to the actual work.'],
+  ['07', 'Notifications', 'Surface assignment changes, comments and deadlines before they slip.'],
+  ['08', 'Files', 'Attach deliverables and docs to the project or task that depends on them.'],
+  ['09', 'Analytics', 'Turn project movement into operational clarity for teams and leaders.']
+];
 
-// function AuthModal({ mode, onClose, onSwitch }) {
-//   const { login, signup } = useAuth();
-//   const navigate = useNavigate();
-//   const [values, setValues] = useState({ name: '', email: '', password: '', org: '', role: '' });
-//   const [errors, setErrors] = useState({});
-//   const [banner, setBanner] = useState('');
+function AuthModal({ mode, onClose, onSwitch }) {
+  const { login, signup } = useAuth();
+  const navigate = useNavigate();
+  const [values, setValues] = useState({ name: '', email: '', password: '', org: '', role: '' });
+  const [errors, setErrors] = useState({});
+  const [banner, setBanner] = useState('');
 
   const update = event => setValues(current => ({ ...current, [event.target.name]: event.target.value }));
 

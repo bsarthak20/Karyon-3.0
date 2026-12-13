@@ -75,14 +75,14 @@ async function request(path, options = {}) {
 }
 
 export const api = {
-  // baseUrl: apiBase,
-  // get: path => request(path),
-  // post: (path, body = {}) => request(path, { method: 'POST', body }),
-  // patch: (path, body = {}) => request(path, { method: 'PATCH', body }),
-  // delete: path => request(path, { method: 'DELETE' }),
-  // upload(path, file) {
-  //   const body = new FormData();
-  //   body.append('file', file);
-  //   return request(path, { method: 'POST', body });
+  baseUrl: apiBase,
+  get: path => request(path),
+  post: (path, body = {}) => request(path, { method: 'POST', body }),
+  patch: (path, body = {}) => request(path, { method: 'PATCH', body }),
+  delete: path => request(path, { method: 'DELETE' }),
+  upload(path, file) {
+    const body = new FormData();
+    body.append('file', file);
+    return request(path, { method: 'POST', body });
   }
-
+};

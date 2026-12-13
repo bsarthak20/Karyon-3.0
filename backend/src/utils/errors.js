@@ -42,10 +42,10 @@ export function errorHandler(error, req, res, next) {
   if (status >= 500) console.error('Request failed:', error.name || 'Error', error.code || 'INTERNAL_ERROR');
   return res.status(status).json({
     success: false,
-    error: {
-      code: error.code || 'INTERNAL_ERROR',
-      message: status >= 500 && process.env.NODE_ENV === 'production' ? 'An unexpected error occurred' : error.message,
-      details: error.details || []
-    }
+    // error: {
+    //   code: error.code || 'INTERNAL_ERROR',
+    //   message: status >= 500 && process.env.NODE_ENV === 'production' ? 'An unexpected error occurred' : error.message,
+    //   details: error.details || []
+    // }
   });
 }

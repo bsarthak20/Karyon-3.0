@@ -52,15 +52,15 @@ const Auth = {
     }
   },
 
-  // formErrors(error) {
-  //   if (error.status === 401 || error.code === 'INVALID_CREDENTIALS') return { form: 'Email or password is incorrect.' };
-  //   if (error.status === 409 || error.code === 'EMAIL_IN_USE') return { email: 'An account with this email already exists.' };
-  //   if (Array.isArray(error.details) && error.details.length) {
-  //     const fieldMap = { name: 'name', email: 'email', password: 'password', organization: 'org', jobTitle: 'role' };
-  //     return Object.fromEntries(error.details.map(item => [fieldMap[item.field] || 'form', item.message]));
-  //   }
-  //   return { form: error.message || 'Unable to reach the Karyon service. Please try again.' };
-  // },
+  formErrors(error) {
+    if (error.status === 401 || error.code === 'INVALID_CREDENTIALS') return { form: 'Email or password is incorrect.' };
+    if (error.status === 409 || error.code === 'EMAIL_IN_USE') return { email: 'An account with this email already exists.' };
+    if (Array.isArray(error.details) && error.details.length) {
+      const fieldMap = { name: 'name', email: 'email', password: 'password', organization: 'org', jobTitle: 'role' };
+      return Object.fromEntries(error.details.map(item => [fieldMap[item.field] || 'form', item.message]));
+    }
+    return { form: error.message || 'Unable to reach the Karyon service. Please try again.' };
+  },
 
   async restoreSession() {
     try {

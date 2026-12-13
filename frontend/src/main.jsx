@@ -7,14 +7,14 @@ import { WorkspaceProvider } from './context/WorkspaceContext.jsx';
 import './styles/style.css';
 import './styles/dashboard.css';
 
-// createRoot(document.getElementById('root')).render(
-//   <StrictMode>
-//     <BrowserRouter>
-//       <AuthProvider>
-//         <WorkspaceProvider>
-//           <App />
-//         </WorkspaceProvider>
-//       </AuthProvider>
-//     </BrowserRouter>
-//   </StrictMode>,
-// );
+createRoot(document.getElementById('root')).render(
+  <StrictMode>
+    <BrowserRouter>
+      <AuthProvider>
+        <WorkspaceProvider>
+          <App />
+        </WorkspaceProvider>
+      </AuthProvider>
+    </BrowserRouter>
+  </StrictMode>,
+);

@@ -14,15 +14,15 @@ document.addEventListener('DOMContentLoaded', () => {
   initModals();
   initAuthForms();
 
-//   const params = new URLSearchParams(window.location.search);
-//   if (params.get('auth') === 'required') {
-//     openModal('login-overlay');
-//     showFormError('login-error', 'Please log in to continue.');
-//   }
-//   Auth.restoreSession().catch(() => {
-//     window.karyonServiceUnavailable = true;
-//   });
-// });
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('auth') === 'required') {
+    openModal('login-overlay');
+    showFormError('login-error', 'Please log in to continue.');
+  }
+  Auth.restoreSession().catch(() => {
+    window.karyonServiceUnavailable = true;
+  });
+});
 
 function initNavbarScroll() {
   const navbar = document.querySelector('.navbar');

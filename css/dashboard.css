@@ -1,6 +1,6 @@
 @import url('https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
-.dashboard-page {
+/* .dashboard-page {
   --dash-bg: #0a0a0a;
   --dash-bg-elevated: #131313;
   --dash-bg-card: #151515;
@@ -25,7 +25,7 @@
   font-family: var(--dash-body);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
-}
+} */
 .dashboard-page *, .dashboard-page *::before, .dashboard-page *::after { box-sizing: border-box; }
 .dashboard-page button, .dashboard-page input, .dashboard-page select, .dashboard-page textarea { font: inherit; }
 .dashboard-page button { cursor: pointer; }

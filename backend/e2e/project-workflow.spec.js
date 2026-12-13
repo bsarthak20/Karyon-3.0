@@ -4,7 +4,7 @@ import { createProject, registerAccount } from './helpers.js';
 test('project, task status, comment, and sprint data survive workspace reload', async ({ page }) => {
   await registerAccount(page, {
     name: 'Project QA',
-    organization: `Project QA Org ${Date.now()}`
+    organization: `Project QA Org ${Date.now()}` 
   });
 
   const projectName = `QA Project ${Date.now()}`;

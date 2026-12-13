@@ -8,21 +8,21 @@ const memberSchema = new Schema({
   role: { type: String, enum: PROJECT_ROLES, default: 'Developer' }
 }, { _id: false });
 
-// const projectSchema = new Schema({
-//   name: { type: String, required: true, trim: true, maxlength: 160 },
-//   description: { type: String, default: '', maxlength: 5000 },
-//   organization: { type: Schema.Types.ObjectId, ref: 'Organization', required: true, index: true },
-//   owner: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-//   members: { type: [memberSchema], default: [] },
-//   status: { type: String, enum: ['active', 'completed', 'archived'], default: 'active' },
-//   priority: { type: String, enum: TASK_PRIORITIES, default: 'Medium' },
-//   startDate: { type: Date, default: null },
-//   dueDate: { type: Date, default: null },
-//   visibility: { type: String, enum: ['Team', 'Private', 'Organization'], default: 'Team' },
-//   archivedAt: { type: Date, default: null }
-// }, timestamps);
-// projectSchema.index({ organization: 1, archivedAt: 1, name: 1 });
-// projectSchema.index({ organization: 1, 'members.user': 1 });
+const projectSchema = new Schema({
+  name: { type: String, required: true, trim: true, maxlength: 160 },
+  description: { type: String, default: '', maxlength: 5000 },
+  organization: { type: Schema.Types.ObjectId, ref: 'Organization', required: true, index: true },
+  owner: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  members: { type: [memberSchema], default: [] },
+  status: { type: String, enum: ['active', 'completed', 'archived'], default: 'active' },
+  priority: { type: String, enum: TASK_PRIORITIES, default: 'Medium' },
+  startDate: { type: Date, default: null },
+  dueDate: { type: Date, default: null },
+  visibility: { type: String, enum: ['Team', 'Private', 'Organization'], default: 'Team' },
+  archivedAt: { type: Date, default: null }
+}, timestamps);
+projectSchema.index({ organization: 1, archivedAt: 1, name: 1 });
+projectSchema.index({ organization: 1, 'members.user': 1 });
 
 const taskSchema = new Schema({
   title: { type: String, required: true, trim: true, maxlength: 240 },

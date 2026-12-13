@@ -12,14 +12,14 @@ function ProtectedRoute({ children }) {
   return children;
 }
 
-export default function App() {
-  return (
-    <Routes>
-      <Route path="/" element={<LandingPage />} />
-      <Route path="/dashboard" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
-      <Route path="/dashboard/projects" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
-      <Route path="/dashboard/projects/:projectId" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
-      <Route path="*" element={<NotFoundPage />} />
-    </Routes>
-  );
+// export default function App() {
+//   return (
+//     <Routes>
+//       <Route path="/" element={<LandingPage />} />
+//       <Route path="/dashboard" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
+//       <Route path="/dashboard/projects" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
+//       <Route path="/dashboard/projects/:projectId" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
+//       <Route path="*" element={<NotFoundPage />} />
+//     </Routes>
+//   );
 }

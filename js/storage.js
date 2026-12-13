@@ -1,19 +1,19 @@
 /* Browser-side view cache for API responses. MongoDB remains authoritative;
    this module deliberately does not read or write application records to localStorage. */
-const DB = {
-  state: {
-    user: null,
-    organizations: [],
-    pendingInvitations: [],
-    users: [],
-    projects: [],
-    tasks: [],
-    sprints: [],
-    comments: [],
-    notifications: [],
-    files: [],
-    activity: []
-  },
+// const DB = {
+//   state: {
+//     user: null,
+//     organizations: [],
+//     pendingInvitations: [],
+//     users: [],
+//     projects: [],
+//     tasks: [],
+//     sprints: [],
+//     comments: [],
+//     notifications: [],
+//     files: [],
+//     activity: []
+//   },
 
   async initialize() {
     const data = await Api.get('/workspace');

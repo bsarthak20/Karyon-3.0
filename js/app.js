@@ -230,42 +230,42 @@ const App = {
   },
 
   /* ================= OVERVIEW ================= */
-  // renderOverview() {
-  //   const myProjects = this.getMyProjects();
-  //   const myProjectIds = myProjects.map(p => p.id);
-  //   const allTasks = DB.getTasks().filter(t => myProjectIds.includes(t.projectId));
+  renderOverview() {
+    const myProjects = this.getMyProjects();
+    const myProjectIds = myProjects.map(p => p.id);
+    const allTasks = DB.getTasks().filter(t => myProjectIds.includes(t.projectId));
 
-  //   const completed = allTasks.filter(t => t.status === 'Completed').length;
-  //   const active = allTasks.filter(t => t.status !== 'Completed').length;
-  //   const overdue = allTasks.filter(t => t.status !== 'Completed' && isOverdue(t.deadline)).length;
+    const completed = allTasks.filter(t => t.status === 'Completed').length;
+    const active = allTasks.filter(t => t.status !== 'Completed').length;
+    const overdue = allTasks.filter(t => t.status !== 'Completed' && isOverdue(t.deadline)).length;
 
-  //   document.getElementById('ov-total-projects').textContent = myProjects.length;
-  //   document.getElementById('ov-active-tasks').textContent = active;
-  //   document.getElementById('ov-completed-tasks').textContent = completed;
-  //   document.getElementById('ov-overdue-tasks').textContent = overdue;
+    document.getElementById('ov-total-projects').textContent = myProjects.length;
+    document.getElementById('ov-active-tasks').textContent = active;
+    document.getElementById('ov-completed-tasks').textContent = completed;
+    document.getElementById('ov-overdue-tasks').textContent = overdue;
 
-  //   const pct = allTasks.length ? Math.round((completed / allTasks.length) * 100) : 0;
-  //   document.getElementById('ov-progress-pct').textContent = `${pct}%`;
-  //   requestAnimationFrame(() => { document.getElementById('ov-progress-fill').style.width = `${pct}%`; });
+    const pct = allTasks.length ? Math.round((completed / allTasks.length) * 100) : 0;
+    document.getElementById('ov-progress-pct').textContent = `${pct}%`;
+    requestAnimationFrame(() => { document.getElementById('ov-progress-fill').style.width = `${pct}%`; });
 
-  //   const upcoming = allTasks
-  //     .filter(t => t.status !== 'Completed' && t.deadline)
-  //     .sort((a, b) => new Date(a.deadline) - new Date(b.deadline))
-  //     .slice(0, 6);
-  //   const deadlinesEl = document.getElementById('ov-deadlines');
-  //   deadlinesEl.innerHTML = upcoming.length ? upcoming.map(t => {
-  //     const proj = DB.getProject(t.projectId);
-  //     const overdueNow = isOverdue(t.deadline);
-  //     return `<div class="deadline-row">
-  //       <div><div class="dtitle">${escapeHtml(t.title)}</div><div class="dmeta">${escapeHtml(proj ? proj.name : '')}</div></div>
-  //       <span class="pill ${overdueNow ? 'pill-overdue' : priorityPillClass(t.priority)}">${overdueNow ? 'Overdue' : t.deadline}</span>
-  //     </div>`;
-  //   }).join('') : `<div class="empty-state">No upcoming deadlines. You're clear.</div>`;
+    const upcoming = allTasks
+      .filter(t => t.status !== 'Completed' && t.deadline)
+      .sort((a, b) => new Date(a.deadline) - new Date(b.deadline))
+      .slice(0, 6);
+    const deadlinesEl = document.getElementById('ov-deadlines');
+    deadlinesEl.innerHTML = upcoming.length ? upcoming.map(t => {
+      const proj = DB.getProject(t.projectId);
+      const overdueNow = isOverdue(t.deadline);
+      return `<div class="deadline-row">
+        <div><div class="dtitle">${escapeHtml(t.title)}</div><div class="dmeta">${escapeHtml(proj ? proj.name : '')}</div></div>
+        <span class="pill ${overdueNow ? 'pill-overdue' : priorityPillClass(t.priority)}">${overdueNow ? 'Overdue' : t.deadline}</span>
+      </div>`;
+    }).join('') : `<div class="empty-state">No upcoming deadlines. You're clear.</div>`;
 
-  //   const activity = DB.getActivity().filter(a => myProjectIds.includes(a.projectId)).sort((a, b) => b.createdAt - a.createdAt).slice(0, 8);
-  //   document.getElementById('ov-activity').innerHTML = renderActivityRows(activity);
-  //   this.renderOverviewAdditions(myProjects.find(project => project.id === this.activeProjectId) || myProjects[0] || null);
-  // },
+    const activity = DB.getActivity().filter(a => myProjectIds.includes(a.projectId)).sort((a, b) => b.createdAt - a.createdAt).slice(0, 8);
+    document.getElementById('ov-activity').innerHTML = renderActivityRows(activity);
+    this.renderOverviewAdditions(myProjects.find(project => project.id === this.activeProjectId) || myProjects[0] || null);
+  },
 
   renderOverviewAdditions(project) {
     const memberList = document.getElementById('dashboard-member-list');

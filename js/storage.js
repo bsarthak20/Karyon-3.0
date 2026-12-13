@@ -15,23 +15,23 @@ const DB = {
     activity: []
   },
 
-  async initialize() {
-    const data = await Api.get('/workspace');
-    this.state = {
-      user: data.user,
-      organizations: data.organizations || [],
-      pendingInvitations: data.pendingInvitations || [],
-      users: data.users || [],
-      projects: data.projects || [],
-      tasks: data.tasks || [],
-      sprints: data.sprints || [],
-      comments: data.comments || [],
-      notifications: data.notifications || [],
-      files: data.files || [],
-      activity: data.activity || []
-    };
-    return this.state.user;
-  },
+  // async initialize() {
+  //   const data = await Api.get('/workspace');
+  //   this.state = {
+  //     user: data.user,
+  //     organizations: data.organizations || [],
+  //     pendingInvitations: data.pendingInvitations || [],
+  //     users: data.users || [],
+  //     projects: data.projects || [],
+  //     tasks: data.tasks || [],
+  //     sprints: data.sprints || [],
+  //     comments: data.comments || [],
+  //     notifications: data.notifications || [],
+  //     files: data.files || [],
+  //     activity: data.activity || []
+  //   };
+  //   return this.state.user;
+  // },
 
   clearSession() {
     this.state.user = null;

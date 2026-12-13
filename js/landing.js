@@ -115,26 +115,26 @@ function initThreeHero() {
 }
 
 /* ---------------- SCROLL REVEAL ---------------- */
-function initScrollReveal() {
-  const items = document.querySelectorAll('.reveal:not(.in-view)');
-  if (!items.length) return;
+// function initScrollReveal() {
+//   const items = document.querySelectorAll('.reveal:not(.in-view)');
+//   if (!items.length) return;
 
-  if (!('IntersectionObserver' in window)) {
-    items.forEach(el => el.classList.add('in-view'));
-    return;
-  }
+//   if (!('IntersectionObserver' in window)) {
+//     items.forEach(el => el.classList.add('in-view'));
+//     return;
+//   }
 
-  const io = new IntersectionObserver((entries) => {
-    entries.forEach(entry => {
-      if (entry.isIntersecting) {
-        entry.target.classList.add('in-view');
-        io.unobserve(entry.target);
-      }
-    });
-  }, { threshold: 0.16 });
+//   const io = new IntersectionObserver((entries) => {
+//     entries.forEach(entry => {
+//       if (entry.isIntersecting) {
+//         entry.target.classList.add('in-view');
+//         io.unobserve(entry.target);
+//       }
+//     });
+//   }, { threshold: 0.16 });
 
-  items.forEach(el => io.observe(el));
-}
+//   items.forEach(el => io.observe(el));
+// }
 
 function initWorkflowAnimation() {
   const rail = document.querySelector('.workflow-rail');

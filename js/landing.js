@@ -4,15 +4,15 @@
    auth modals wired to auth.js.
    ============================================================ */
 
-// document.addEventListener('DOMContentLoaded', () => {
-//   initNavbarScroll();
-//   initThreeHero();
-//   initScrollReveal();
-//   initCounters();
-//   initWorkflowAnimation();
-//   initPageButtons();
-//   initModals();
-//   initAuthForms();
+document.addEventListener('DOMContentLoaded', () => {
+  initNavbarScroll();
+  initThreeHero();
+  initScrollReveal();
+  initCounters();
+  initWorkflowAnimation();
+  initPageButtons();
+  initModals();
+  initAuthForms();
 
   const params = new URLSearchParams(window.location.search);
   if (params.get('auth') === 'required') {

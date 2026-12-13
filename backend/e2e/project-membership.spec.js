@@ -30,7 +30,7 @@ async function signUp(page, name, organization, role = 'Developer') {
   await page.locator('#signup-email').fill(email);
   await page.locator('#signup-password').fill(password);
   await page.locator('#signup-org').fill(organization);
-  await page.locator('#signup-role').selectOption(role);
+  await page.locator('#signup-role').selectOption(role); 
   await page.locator('#signup-form button[type="submit"]').click();
   await expect(page).toHaveURL(/\/dashboard(?:\?.*)?$/);
   return { email, name };

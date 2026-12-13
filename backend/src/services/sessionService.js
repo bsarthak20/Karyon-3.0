@@ -5,18 +5,18 @@ import { createAccessToken, cookieOptions, durationToMs, hashToken } from '../ut
 import { AppError } from '../utils/errors.js';
 import { getConfig } from '../config/env.js';
 
-// function safeUser(user) {
-//   return {
-//     id: String(user.id),
-//     name: user.name,
-//     email: user.email,
-//     role: user.jobTitle || 'Member',
-//     jobTitle: user.jobTitle || '',
-//     avatar: user.avatar || '',
-//     preferences: user.preferences || {},
-//     notificationPreferences: user.notificationPreferences || {}
-//   };
-// }
+function safeUser(user) {
+  return {
+    id: String(user.id),
+    name: user.name,
+    email: user.email,
+    role: user.jobTitle || 'Member',
+    jobTitle: user.jobTitle || '',
+    avatar: user.avatar || '',
+    preferences: user.preferences || {},
+    notificationPreferences: user.notificationPreferences || {}
+  };
+}
 
 export async function createWorkspaceSession(user, req, res) {
   const config = getConfig();

@@ -201,6 +201,58 @@
 .dashboard-page .comment-time { margin-top: 6px; color: var(--dash-text-faint); font-family: var(--dash-mono); font-size: 9px; }
 .dashboard-page .comment-input-row { position: relative; display: flex; align-items: center; gap: 8px; }
 .dashboard-page .comment-input-row input { min-width: 0; padding: 11px 13px; }
+.dashboard-page .modal:has(.comment-list) {
+  display: flex;
+  flex-direction: column;
+  width: min(68vw, 1100px);
+  max-width: none;
+  height: min(75vh, 820px);
+  min-height: min(600px, 75vh);
+  max-height: calc(100dvh - 40px);
+  overflow: hidden;
+  padding: 40px;
+}
+.dashboard-page .modal:has(.comment-list) .modal-head { flex: 0 0 auto; align-items: center; margin-bottom: 14px; }
+.dashboard-page .modal:has(.comment-list) .modal-head h3 { font-size: 25px; line-height: 1.25; overflow-wrap: anywhere; }
+.dashboard-page .modal:has(.comment-list) > .eyebrow { flex: 0 0 auto; margin-bottom: 12px; }
+.dashboard-page .modal:has(.comment-list) > .text-muted { flex: 0 0 auto; margin: 0 0 26px !important; line-height: 1.7; overflow-wrap: anywhere; }
+.dashboard-page .modal:has(.comment-list) > .detail-grid { flex: 0 0 auto; gap: 18px 22px; margin-bottom: 28px; }
+.dashboard-page .modal:has(.comment-list) .field { min-width: 0; margin-bottom: 0; }
+.dashboard-page .modal:has(.comment-list) .field label,
+.dashboard-page .modal:has(.comment-list) .detail-block label { margin-bottom: 9px; }
+.dashboard-page .modal:has(.comment-list) .field select { min-width: 0; min-height: 46px; }
+.dashboard-page .modal:has(.comment-list) .detail-block { min-width: 0; padding: 16px 18px; }
+.dashboard-page .modal:has(.comment-list) .detail-block .val { overflow-wrap: anywhere; }
+.dashboard-page .modal:has(.comment-list) .comment-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+  margin: 0;
+  border-top: 1px solid var(--dash-border);
+}
+.dashboard-page .modal:has(.comment-list) .comment-list::before {
+  display: block;
+  padding: 18px 0 8px;
+  color: var(--dash-text);
+  content: 'Comments';
+  font-size: 14px;
+  font-weight: 600;
+}
+.dashboard-page .modal:has(.comment-list) .comment-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 15px 0;
+  border-bottom: 1px solid var(--dash-border);
+}
+.dashboard-page .modal:has(.comment-list) .comment-row > div:last-child { min-width: 0; overflow-wrap: anywhere; }
+.dashboard-page .modal:has(.comment-list) .comment-row b { color: var(--dash-text); font-size: 12px; }
+.dashboard-page .modal:has(.comment-list) .comment-row > div:last-child > div { margin-top: 5px; color: var(--dash-text-muted); font-size: 13px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dashboard-page .modal:has(.comment-list) > form { flex: 0 0 auto; margin-top: 18px; }
+.dashboard-page .modal:has(.comment-list) .comment-compose { display: flex; align-items: center; gap: 12px; }
+.dashboard-page .modal:has(.comment-list) .comment-compose input { flex: 1 1 auto; width: 100%; min-width: 0; min-height: 46px; padding: 12px 14px; font-size: 13px; }
+.dashboard-page .modal:has(.comment-list) .comment-compose .btn { flex: 0 0 auto; min-width: 84px; min-height: 46px; }
 .dashboard-page .mention-dropdown { position: absolute; right: 55px; bottom: 44px; display: none; width: 220px; border: 1px solid var(--dash-border-bright); background: var(--dash-bg-elevated); box-shadow: 0 12px 30px rgba(0,0,0,.3); }
 .dashboard-page .mention-dropdown.open { display: block; }
 .dashboard-page .mention-item { padding: 10px 12px; color: var(--dash-text-muted); font-size: 12px; cursor: pointer; }
@@ -237,6 +289,9 @@
   .dashboard-page .search-box { width: min(360px, 100%); }
   .dashboard-page .project-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+@media (max-width: 1100px) {
+  .dashboard-page .modal:has(.comment-list) { width: 88vw; padding: 32px; }
+}
 @media (max-width: 760px) {
   .dashboard-page .app-shell { display: block; }
   .dashboard-page .sidebar { position: static; height: auto; min-height: 0; padding: 14px 16px; }
@@ -253,6 +308,29 @@
   .dashboard-page .view { padding-top: 24px; }
   .dashboard-page .flex-between { align-items: flex-start; flex-wrap: wrap; }
   .dashboard-page .member-table { display: block; overflow-x: auto; white-space: nowrap; }
+}
+@media (max-width: 640px) {
+  .dashboard-page .modal-overlay:has(.comment-list) { padding: 12px; }
+  .dashboard-page .modal:has(.comment-list) {
+    display: block;
+    width: calc(100vw - 24px);
+    height: auto;
+    min-height: 0;
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
+    padding: 24px 20px;
+    overscroll-behavior: contain;
+  }
+  .dashboard-page .modal:has(.comment-list) .modal-head { position: sticky; top: 0; z-index: 1; padding-top: 1px; background: var(--dash-bg-elevated); }
+  .dashboard-page .modal:has(.comment-list) .modal-head h3 { font-size: 21px; }
+  .dashboard-page .modal:has(.comment-list) > .detail-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; margin-bottom: 20px; }
+  .dashboard-page .modal:has(.comment-list) .comment-list { min-height: 90px; max-height: 30vh; margin-bottom: 16px; }
+  .dashboard-page .modal:has(.comment-list) .comment-row { gap: 10px; }
+}
+@media (max-width: 360px) {
+  .dashboard-page .modal:has(.comment-list) { padding: 20px 16px; }
+  .dashboard-page .modal:has(.comment-list) .comment-compose { align-items: stretch; flex-direction: column; }
+  .dashboard-page .modal:has(.comment-list) .comment-compose .btn { width: 100%; }
 }
 @media (max-width: 460px) {
   .dashboard-page .detail-grid { grid-template-columns: 1fr; }

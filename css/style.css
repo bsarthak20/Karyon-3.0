@@ -1,6 +1,6 @@
 @import url('https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
-:root {
+/* :root {
   --bg: #080808;
   --bg-elevated: #101010;
   --bg-card: #141414;
@@ -21,7 +21,7 @@
   --font-body: 'Inter', -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
   --container-width: 1260px;
-}
+} */
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 

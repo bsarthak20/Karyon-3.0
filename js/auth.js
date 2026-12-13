@@ -4,15 +4,15 @@ const Auth = {
   get user() { return DB.currentUser(); },
 
   validateSignup({ name, email, password, org, role }) {
-    const errors = {};
-    if (!name || !name.trim()) errors.name = 'Enter your full name.';
-    if (!email || !email.trim()) errors.email = 'Enter an email address.';
-    else if (!this.EMAIL_RE.test(email)) errors.email = 'That email doesn\'t look valid.';
-    if (!password || password.length < 8) errors.password = 'Password needs at least 8 characters.';
-    if (!org || !org.trim()) errors.org = 'Enter your organization name.';
-    if (!role) errors.role = 'Choose a role.';
-    return errors;
-  },
+  //   const errors = {};
+  //   if (!name || !name.trim()) errors.name = 'Enter your full name.';
+  //   if (!email || !email.trim()) errors.email = 'Enter an email address.';
+  //   else if (!this.EMAIL_RE.test(email)) errors.email = 'That email doesn\'t look valid.';
+  //   if (!password || password.length < 8) errors.password = 'Password needs at least 8 characters.';
+  //   if (!org || !org.trim()) errors.org = 'Enter your organization name.';
+  //   if (!role) errors.role = 'Choose a role.';
+  //   return errors;
+  // },
 
   validateLogin({ email, password }) {
     const errors = {};

@@ -59,26 +59,26 @@ const Api = (() => {
     return refreshPromise;
   }
 
-  async function request(path, options = {}) {
-    try {
-      return await rawRequest(path, options);
-    } catch (error) {
-      const method = (options.method || 'GET').toUpperCase();
-      const noRetry = options.noRetry || path === '/auth/login' || path === '/auth/register' ||
-        path === '/auth/refresh' || path === '/auth/csrf' || path === '/auth/logout';
-      if (error.status !== 401 || noRetry) throw error;
-      try {
-        await refresh();
-        return await rawRequest(path, { ...options, noRetry: true });
-      } catch (refreshError) {
-        if (refreshError.status === 401) {
-          csrfToken = '';
-          window.dispatchEvent(new CustomEvent('karyon:session-expired'));
-        }
-        throw refreshError;
-      }
-    }
-  }
+  // async function request(path, options = {}) {
+  //   try {
+  //     return await rawRequest(path, options);
+  //   } catch (error) {
+  //     const method = (options.method || 'GET').toUpperCase();
+  //     const noRetry = options.noRetry || path === '/auth/login' || path === '/auth/register' ||
+  //       path === '/auth/refresh' || path === '/auth/csrf' || path === '/auth/logout';
+  //     if (error.status !== 401 || noRetry) throw error;
+  //     try {
+  //       await refresh();
+  //       return await rawRequest(path, { ...options, noRetry: true });
+  //     } catch (refreshError) {
+  //       if (refreshError.status === 401) {
+  //         csrfToken = '';
+  //         window.dispatchEvent(new CustomEvent('karyon:session-expired'));
+  //       }
+  //       throw refreshError;
+  //     }
+  //   }
+  // }
 
   return {
     baseUrl: apiBase,

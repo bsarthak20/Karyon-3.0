@@ -25,24 +25,24 @@ import DashboardPage from './DashboardPage.jsx';
 
 const currentUser = { id: 'current-user', name: 'Jordan Member', role: 'Developer' };
 
-// function workspace(overrides = {}) {
-//   return {
-//     organizations: [{ id: 'org-1', name: 'Studio', role: 'Member' }],
-//     pendingInvitations: [],
-//     projectInvitations: [],
-//     users: [currentUser, { id: 'other-user', name: 'Taylor Teammate', email: 'taylor@example.test' }],
-//     projects: [],
-//     tasks: [],
-//     sprints: [],
-//     comments: [],
-//     notifications: [],
-//     files: [],
-//     activity: [],
-//     hydrate: vi.fn().mockResolvedValue(undefined),
-//     mutate: vi.fn(async action => action()),
-//     ...overrides
-//   };
-// }
+function workspace(overrides = {}) {
+  return {
+    organizations: [{ id: 'org-1', name: 'Studio', role: 'Member' }],
+    pendingInvitations: [],
+    projectInvitations: [],
+    users: [currentUser, { id: 'other-user', name: 'Taylor Teammate', email: 'taylor@example.test' }],
+    projects: [],
+    tasks: [],
+    sprints: [],
+    comments: [],
+    notifications: [],
+    files: [],
+    activity: [],
+    hydrate: vi.fn().mockResolvedValue(undefined),
+    mutate: vi.fn(async action => action()),
+    ...overrides
+  };
+}
 
 function renderDashboard(path, state) {
   mocks.useAuth.mockReturnValue({ user: currentUser, logout: vi.fn() });

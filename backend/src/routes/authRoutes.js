@@ -10,7 +10,7 @@ const router = Router();
 const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: 'draft-7', legacyHeaders: false });
 const registerLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 5, standardHeaders: 'draft-7', legacyHeaders: false });
 
-
+router.get('/csrf', issueCsrfToken);
 router.post('/register', registerLimiter, validateBody(registerSchema), auth.register);
 router.post('/login', loginLimiter, validateBody(loginSchema), auth.login);
 router.post('/refresh', auth.refresh);

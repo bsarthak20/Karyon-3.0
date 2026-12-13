@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
@@ -62,7 +62,10 @@ beforeEach(() => {
   mocks.api.post.mockResolvedValue(null);
   mocks.api.get.mockResolvedValue([]);
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe('Dashboard invitation and membership controls', () => {
   test('shows invitation details and lets only the recipient accept or decline pending invitations', async () => {
@@ -194,5 +197,106 @@ describe('Dashboard invitation and membership controls', () => {
     expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Leave project' }));
     expect(screen.getByRole('button', { name: 'Confirm and leave' })).toBeTruthy();
+  });
+});
+
+describe('Dashboard global search', () => {
+  test('debounces a search and displays grouped, highlighted results', async () => {
+    mocks.api.get.mockResolvedValue({
+      query: 'website',
+      results: {
+        projects: [{ id: 'project-1', name: 'Website refresh', description: 'Refresh customer website' }],
+        tasks: [{ id: 'task-1', title: 'Refresh the header', projectId: 'project-1', projectName: 'Website refresh', status: 'In Progress', priority: 'High' }],
+        members: [],
+        comments: []
+      },
+      hasMore: { projects: false, tasks: false, members: false, comments: false }
+    });
+    const input = renderDashboard('/dashboard', workspace()).getByRole('combobox', { name: 'Global search' });
+
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: 'website' } });
+    expect(mocks.api.get).not.toHaveBeenCalled();
+    await waitFor(() => expect(mocks.api.get).toHaveBeenCalledWith('/search?q=website&limit=5'));
+
+    expect(screen.getByRole('heading', { name: 'Projects' })).toBeTruthy();
+    expect(screen.getAllByRole('option', { name: /website refresh/i })).toHaveLength(2);
+    expect(screen.getByText('Refresh the header')).toBeTruthy();
+    expect(document.querySelector('.search-match')).toBeTruthy();
+  });
+
+  test('opens with Cmd/Ctrl+K, moves through results and opens a selected member', async () => {
+    mocks.api.get.mockResolvedValue({
+      query: 'taylor',
+      results: {
+        projects: [],
+        tasks: [],
+        members: [{ id: 'other-user', name: 'Taylor Teammate', email: 'taylor@example.test', organizations: ['Studio'], role: 'Member' }],
+        comments: []
+      },
+      hasMore: { projects: false, tasks: false, members: false, comments: false }
+    });
+    renderDashboard('/dashboard', workspace());
+
+    fireEvent.keyDown(document, { key: 'k', metaKey: true });
+    const input = screen.getByRole('combobox', { name: 'Global search' });
+    expect(screen.getByRole('listbox', { name: 'Global search results' })).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'k', metaKey: true });
+    expect(screen.queryByRole('listbox', { name: 'Global search results' })).toBeNull();
+    fireEvent.keyDown(document, { key: 'k', ctrlKey: true });
+    fireEvent.change(input, { target: { value: 'taylor' } });
+    await waitFor(() => expect(mocks.api.get).toHaveBeenCalledWith('/search?q=taylor&limit=5'));
+    await screen.findByRole('option');
+
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(screen.getByText('taylor@example.test')).toBeTruthy();
+  });
+
+  test('navigates to a selected organization-visible project', async () => {
+    mocks.api.get.mockResolvedValue({
+      query: 'website',
+      results: {
+        projects: [{ id: 'project-1', name: 'Website refresh', description: 'Refresh customer website' }],
+        tasks: [],
+        members: [],
+        comments: []
+      },
+      hasMore: { projects: false, tasks: false, members: false, comments: false }
+    });
+    renderDashboard('/dashboard', workspace({
+      projects: [{
+        id: 'project-1',
+        orgId: 'org-1',
+        ownerId: 'another-user',
+        name: 'Website refresh',
+        visibility: 'Organization',
+        members: []
+      }]
+    }));
+    const input = screen.getByRole('combobox', { name: 'Global search' });
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: 'website' } });
+    await screen.findByRole('option');
+    fireEvent.click(screen.getByRole('option', { name: /website refresh/i }));
+
+    expect(screen.getAllByRole('heading', { name: 'Website refresh', level: 1 })).toHaveLength(2);
+  });
+
+  test('shows an explicit no-results state and Escape closes the panel', async () => {
+    mocks.api.get.mockResolvedValue({
+      query: 'missing',
+      results: { projects: [], tasks: [], members: [], comments: [] },
+      hasMore: { projects: false, tasks: false, members: false, comments: false }
+    });
+    renderDashboard('/dashboard', workspace());
+    const input = screen.getByRole('combobox', { name: 'Global search' });
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: 'missing' } });
+    await waitFor(() => expect(mocks.api.get).toHaveBeenCalled());
+    expect(await screen.findByText('No results found for “missing”.')).toBeTruthy();
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(screen.queryByRole('listbox', { name: 'Global search results' })).toBeNull();
   });
 });

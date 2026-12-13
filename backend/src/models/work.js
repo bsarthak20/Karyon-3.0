@@ -21,6 +21,8 @@ const projectSchema = new Schema({
   visibility: { type: String, enum: ['Team', 'Private', 'Organization'], default: 'Team' },
   archivedAt: { type: Date, default: null }
 }, timestamps);
+projectSchema.index({ organization: 1, archivedAt: 1, name: 1 });
+projectSchema.index({ organization: 1, 'members.user': 1 });
 
 const taskSchema = new Schema({
   title: { type: String, required: true, trim: true, maxlength: 240 },
@@ -42,6 +44,7 @@ const taskSchema = new Schema({
 }, timestamps);
 taskSchema.index({ project: 1, status: 1, position: 1 });
 taskSchema.index({ organization: 1, createdAt: -1 });
+taskSchema.index({ organization: 1, archivedAt: 1, project: 1 });
 
 const sprintSchema = new Schema({
   name: { type: String, required: true, trim: true, maxlength: 160 },

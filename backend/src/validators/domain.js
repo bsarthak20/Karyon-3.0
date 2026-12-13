@@ -51,6 +51,15 @@ export const taskListQuerySchema = z.object({
   page: z.coerce.number().int().min(1).max(10000).optional().default(1),
   limit: z.coerce.number().int().min(1).max(100).optional().default(100)
 }).strict();
+export const globalSearchQuerySchema = z.object({
+  q: z.string().trim().max(120).optional().default(''),
+  type: z.enum(['projects', 'tasks', 'members', 'comments']).optional(),
+  limit: z.coerce.number().int().min(1).max(10).optional().default(5),
+  offset: z.coerce.number().int().min(0).max(100).optional().default(0)
+}).strict().refine(value => !value.q || value.q.split(/\s+/).filter(Boolean).length <= 8, {
+  message: 'Search query must contain no more than 8 words.',
+  path: ['q']
+});
 export const sprintCreateSchema = z.object({
   name: z.string().trim().min(1).max(160),
   startDate: z.string().date(),

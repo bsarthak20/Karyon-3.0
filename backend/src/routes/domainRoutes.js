@@ -14,9 +14,10 @@ import * as invitations from '../controllers/projectInvitationController.js';
 import * as tasks from '../controllers/taskController.js';
 import * as sprints from '../controllers/sprintController.js';
 import * as collaboration from '../controllers/collaborationController.js';
+import * as search from '../controllers/searchController.js';
 import { uploadDirectory } from '../controllers/collaborationController.js';
 import {
-  commentCreateSchema, organizationInvitationCreateSchema, organizationCreateSchema, organizationLeaveSchema, organizationMemberUpdateSchema,
+  commentCreateSchema, globalSearchQuerySchema, organizationInvitationCreateSchema, organizationCreateSchema, organizationLeaveSchema, organizationMemberUpdateSchema,
   organizationOwnershipTransferSchema, projectCreateSchema, projectInvitationCreateSchema, projectLeaveSchema, projectManagerTransferSchema, projectUpdateSchema,
   sprintCreateSchema, sprintUpdateSchema, taskAssigneeSchema, taskCreateSchema, taskListQuerySchema, taskPositionSchema, taskStatusSchema, taskUpdateSchema,
   teamCreateSchema, teamMemberSchema, teamUpdateSchema
@@ -25,6 +26,7 @@ import {
 const router = Router();
 router.use(requireAuth);
 router.get('/workspace', workspace.workspace);
+router.get('/search', validateQuery(globalSearchQuerySchema), search.globalSearch);
 
 router.get('/organizations', auth.organizations);
 router.post('/organizations', validateBody(organizationCreateSchema), workspace.createOrganization);

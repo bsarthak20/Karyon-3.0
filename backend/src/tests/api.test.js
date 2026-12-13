@@ -26,6 +26,12 @@ describe('Karyon HTTP API', () => {
     expect(response.body.error).not.toHaveProperty('stack');
   });
 
+  test('global search is mounted behind authentication', async () => {
+    const response = await request(app).get('/api/v1/search?q=roadmap');
+    expect(response.status).toBe(401);
+    expect(response.body.error.code).toBe('UNAUTHENTICATED');
+  });
+
   test('registration requires a valid CSRF token before validating user input', async () => {
     const agent = request.agent(app);
     const csrf = await agent.get('/api/v1/auth/csrf').expect(200);

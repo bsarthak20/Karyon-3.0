@@ -34,6 +34,7 @@ const membershipSchema = new Schema({
   joinedAt: { type: Date, default: Date.now }
 }, timestamps);
 membershipSchema.index({ organization: 1, user: 1 }, { unique: true, partialFilterExpression: { status: 'active' } });
+membershipSchema.index({ organization: 1, status: 1, user: 1 });
 
 const refreshSessionSchema = new Schema({
   user: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },

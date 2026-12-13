@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useWorkspace } from '../context/WorkspaceContext.jsx';
@@ -8,6 +8,17 @@ const STATUSES = ['To Do', 'In Progress', 'Code Review', 'Testing', 'Completed']
 
 function initials(name = '') {
   return name.split(' ').map(part => part[0]).filter(Boolean).slice(0, 2).join('').toUpperCase();
+}
+
+function highlightedText(text = '', query = '') {
+  const terms = query.trim().split(/\s+/).filter(Boolean);
+  if (!terms.length) return text;
+  const expression = new RegExp(`(${terms.map(term => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'ig');
+  return text.split(expression).map((part, index) =>
+    terms.some(term => part.toLowerCase() === term.toLowerCase())
+      ? <mark className="search-match" key={`${part}-${index}`}>{part}</mark>
+      : part
+  );
 }
 
 function Modal({ title, children, onClose, wide = false }) {
@@ -33,11 +44,22 @@ export default function DashboardPage() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [activeTaskId, setActiveTaskId] = useState(null);
   const [search, setSearch] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState('');
+  const [searchResults, setSearchResults] = useState({ projects: [], tasks: [], members: [], comments: [] });
+  const [searchHasMore, setSearchHasMore] = useState({});
+  const [loadingMore, setLoadingMore] = useState({});
+  const [selectedSearchIndex, setSelectedSearchIndex] = useState(-1);
+  const [selectedMember, setSelectedMember] = useState(null);
+  const [highlightedCommentId, setHighlightedCommentId] = useState('');
   const [error, setError] = useState('');
   const [organizationMembers, setOrganizationMembers] = useState([]);
   const [leaveOrganizationId, setLeaveOrganizationId] = useState('');
   const [teamInvitations, setTeamInvitations] = useState([]);
   const [revokeInvitationId, setRevokeInvitationId] = useState('');
+  const searchBoxRef = useRef(null);
+  const searchRequestId = useRef(0);
 
   useEffect(() => {
     if (user) hydrate().catch(actionError => setError(actionError.message));
@@ -50,10 +72,81 @@ export default function DashboardPage() {
   }, [navigate]);
 
   useEffect(() => {
-    const onKey = event => event.key === 'Escape' && setModal(null);
+    const onKey = event => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        const target = event.target;
+        const editingOtherField = target instanceof HTMLElement &&
+          target !== searchBoxRef.current?.querySelector('input') &&
+          (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+        if (editingOtherField) return;
+        event.preventDefault();
+        setSearchOpen(current => {
+          if (current) {
+            searchBoxRef.current?.querySelector('input')?.blur();
+            return false;
+          }
+          window.setTimeout(() => searchBoxRef.current?.querySelector('input')?.focus(), 0);
+          return true;
+        });
+        return;
+      }
+      if (event.key === 'Escape') {
+        if (searchOpen) {
+          setSearchOpen(false);
+          setSelectedSearchIndex(-1);
+        } else {
+          setModal(null);
+          setSelectedMember(null);
+        }
+      }
+    };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
+  }, [searchOpen]);
+
+  useEffect(() => {
+    const onPointerDown = event => {
+      if (!searchBoxRef.current?.contains(event.target)) setSearchOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
   }, []);
+
+  useEffect(() => {
+    const query = search.trim();
+    const requestId = ++searchRequestId.current;
+    if (!searchOpen || !query) {
+      setSearchResults({ projects: [], tasks: [], members: [], comments: [] });
+      setSearchHasMore({});
+      setLoadingMore({});
+      setSearchLoading(false);
+      setSearchError('');
+      setSelectedSearchIndex(-1);
+      return undefined;
+    }
+
+    setSearchLoading(true);
+    setSearchError('');
+    const timer = window.setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({ q: query, limit: '5' });
+        const data = await api.get(`/search?${params}`);
+        if (requestId !== searchRequestId.current) return;
+        setSearchResults(data.results);
+        setSearchHasMore(data.hasMore);
+      } catch (actionError) {
+        if (requestId === searchRequestId.current) setSearchError(actionError.message);
+      } finally {
+        if (requestId === searchRequestId.current) setSearchLoading(false);
+      }
+    }, 275);
+    return () => window.clearTimeout(timer);
+  }, [search, searchOpen]);
+
+  useEffect(() => {
+    if (modal !== 'task' || !highlightedCommentId) return;
+    document.getElementById(`comment-${highlightedCommentId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [modal, highlightedCommentId, activeTaskId]);
 
   useEffect(() => {
     const organization = workspace.organizations.find(item => item.id === leaveOrganizationId);
@@ -68,7 +161,7 @@ export default function DashboardPage() {
     return workspace.projects.filter(project => project.ownerId === user.id || project.members?.some(member => member.userId === user.id));
   }, [workspace.projects, user]);
 
-  const currentProject = myProjects.find(project => project.id === projectId) || null;
+  const currentProject = workspace.projects.find(project => project.id === projectId) || null;
   const projectTasks = workspace.tasks.filter(task => task.projectId === projectId);
   const projectMembers = currentProject?.members || [];
   const memberUsers = projectMembers.map(member => workspace.users.find(item => item.id === member.userId)).filter(Boolean);
@@ -108,18 +201,126 @@ export default function DashboardPage() {
     navigate('/');
   };
 
-  const handleSearch = event => {
-    if (event.key !== 'Enter') return;
-    const query = search.trim().toLower();
-    if (!query) return;
-    const project = workspace.projects.find(item => item.name.toLowerCase().includes(query));
-    const task = workspace.tasks.find(item => item.title.toLower().includes(query));
-    if (project) navigate(`/dashboard/projects/${project.id}`);
-    else if (task) {
-      navigate(`/dashboard/projects/${task.projectId}`);
-      setActiveTaskId(task.id);
+  const searchableResults = ['projects', 'tasks', 'members', 'comments']
+    .flatMap(type => searchResults[type].map(result => ({ type, result })));
+
+  const selectSearchResult = ({ type, result }) => {
+    setSearchOpen(false);
+    setSelectedSearchIndex(-1);
+    if (type === 'projects') {
+      navigate(`/dashboard/projects/${result.id}`);
+    } else if (type === 'tasks' || type === 'comments') {
+      setActiveTaskId(type === 'tasks' ? result.id : result.taskId);
+      setHighlightedCommentId(type === 'comments' ? result.id : '');
+      navigate(`/dashboard/projects/${result.projectId}`);
       setModal('task');
+    } else {
+      setSelectedMember(result);
     }
+  };
+
+  const handleSearchKeyDown = event => {
+    if (event.key === 'Escape') {
+      setSearchOpen(false);
+      setSelectedSearchIndex(-1);
+      return;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!searchableResults.length) return;
+      const direction = event.key === 'ArrowDown' ? 1 : -1;
+      setSelectedSearchIndex(current => current < 0
+        ? (direction === 1 ? 0 : searchableResults.length - 1)
+        : (current + direction + searchableResults.length) % searchableResults.length);
+    } else if (event.key === 'Enter' && searchableResults.length) {
+      event.preventDefault();
+      selectSearchResult(searchableResults[selectedSearchIndex] || searchableResults[0]);
+    }
+  };
+
+  const loadMoreSearchResults = async type => {
+    const query = search.trim();
+    const requestId = searchRequestId.current;
+    setLoadingMore(current => ({ ...current, [type]: true }));
+    try {
+      const params = new URLSearchParams({
+        q: query,
+        type,
+        limit: '5',
+        offset: String(searchResults[type].length)
+      });
+      const data = await api.get(`/search?${params}`);
+      if (requestId !== searchRequestId.current) return;
+      setSearchResults(current => ({ ...current, [type]: [...current[type], ...data.results[type]] }));
+      setSearchHasMore(current => ({ ...current, [type]: data.hasMore[type] }));
+    } catch (actionError) {
+      if (requestId === searchRequestId.current) setSearchError(actionError.message);
+    } finally {
+      if (requestId === searchRequestId.current) {
+        setLoadingMore(current => ({ ...current, [type]: false }));
+      }
+    }
+  };
+
+  const renderSearchResult = (type, result, index) => {
+    let title;
+    let detail;
+    if (type === 'projects') {
+      title = result.name;
+      detail = result.description || 'Project';
+    } else if (type === 'tasks') {
+      title = result.title;
+      detail = `${result.projectName} · ${result.status} · ${result.priority}`;
+    } else if (type === 'members') {
+      title = result.name;
+      const contexts = [...result.organizations, ...(result.projects || [])];
+      detail = `${result.email}${contexts.length ? ` · ${contexts.join(', ')}` : ''}`;
+    } else {
+      title = result.taskTitle;
+      detail = `${result.projectName} · ${result.excerpt}`;
+    }
+
+    return (
+      <button
+        className={`search-result${selectedSearchIndex === index ? ' selected' : ''}`}
+        id={`global-search-result-${index}`}
+        key={`${type}-${result.id}`}
+        role="option"
+        aria-selected={selectedSearchIndex === index}
+        onMouseDown={event => event.preventDefault()}
+        onMouseEnter={() => setSelectedSearchIndex(index)}
+        onClick={() => selectSearchResult({ type, result })}
+      >
+        <span className="search-result-icon" aria-hidden="true">{({ projects: '◆', tasks: '▤', members: '◉', comments: '↳' })[type]}</span>
+        <span className="search-result-copy">
+          <strong>{highlightedText(title, search)}</strong>
+          <span>{highlightedText(detail, search)}</span>
+        </span>
+        {type === 'tasks' && <span className={`search-priority priority-${result.priority?.toLowerCase()}`}>{result.priority}</span>}
+      </button>
+    );
+  };
+
+  const renderSearchPanel = () => {
+    if (!searchOpen) return null;
+    const categoryLabels = { projects: 'Projects', tasks: 'Tasks', members: 'Members', comments: 'Comments' };
+    let resultIndex = 0;
+    return (
+      <div className="global-search-panel" id="global-search-results" role="listbox" aria-label="Global search results">
+        <div className="search-panel-hint"><span>Search across your workspace</span><span><kbd>↑</kbd><kbd>↓</kbd> navigate <kbd>↵</kbd> open <kbd>Esc</kbd> close</span></div>
+        {searchLoading && <div className="search-panel-state">Searching workspace…</div>}
+        {searchError && <div className="search-panel-state search-panel-error" role="alert">{searchError}</div>}
+        {!searchLoading && !searchError && search.trim() && !searchableResults.length && <div className="search-panel-state">No results found for “{search.trim()}”.</div>}
+        {!search.trim() && <div className="search-panel-state">Type to search projects, tasks, members and comments.</div>}
+        {['projects', 'tasks', 'members', 'comments'].map(type => searchResults[type].length > 0 && (
+          <section className="search-result-group" key={type}>
+            <h3>{categoryLabels[type]}</h3>
+            {searchResults[type].map(result => renderSearchResult(type, result, resultIndex++))}
+            {searchHasMore[type] && <button className="search-more" onMouseDown={event => event.preventDefault()} onClick={() => loadMoreSearchResults(type)} disabled={loadingMore[type]}>{loadingMore[type] ? 'Loading…' : `See more ${categoryLabels[type].toLowerCase()}`}</button>}
+          </section>
+        ))}
+      </div>
+    );
   };
 
   const moveTask = async (taskId, status) => {
@@ -302,12 +503,12 @@ export default function DashboardPage() {
     <div className="dashboard-page">
       <div className="app-shell">
         <aside className="sidebar"><div className="brand"><span className="brand-name">KĀRYON</span><span className="brand-sub">PROJECT LABS</span></div><nav className="sidebar-nav"><Link className={`sidebar-link${!projectId && window.location.pathname === '/dashboard' ? ' active' : ''}`} to="/dashboard"><span className="ic">◆</span> Overview</Link><Link className={`sidebar-link${window.location.pathname === '/dashboard/projects' ? ' active' : ''}`} to="/dashboard/projects"><span className="ic">▤</span> Projects</Link><div className="sidebar-section-label">Your Projects</div><div className="sidebar-project-list">{myProjects.map(project => <Link className={project.id === projectId ? 'active' : ''} to={`/dashboard/projects/${project.id}`} key={project.id}>{project.name}</Link>)}</div></nav><div className="sidebar-foot"><div className="user-chip"><div className="avatar">{initials(user?.name)}</div><div className="user-chip-info"><div className="user-chip-name">{user?.name}</div><div className="user-chip-role">{user?.role}</div></div></div><button className="btn btn-ghost btn-block" style={{ marginTop: 8, justifyContent: 'flex-start' }} onClick={handleLogout}>Log Out</button></div></aside>
-        <div className="main-area"><header className="topbar"><div className="topbar-title"><span className="eyebrow">Workspace</span><h1>{projectId ? currentProject?.name || 'Project' : window.location.pathname === '/dashboard/projects' ? 'All Projects' : 'Overview'}</h1></div><div className="topbar-actions"><div className="search-box"><input value={search} onChange={event => setSearch(event.target.value)} onKeyDown={handleSearch} placeholder="Search tasks, projects…" /></div><div className="bell-wrap"><button className="bell-btn" onClick={() => setNotificationsOpen(current => !current)}>🔔{unreadCount > 0 && <span className="bell-badge">{unreadCount}</span>}</button>{notificationsOpen && <div className="notif-panel open"><div className="notif-head"><span>Notifications</span><button className="btn btn-ghost btn-sm" onClick={markAllRead}>Mark all read</button></div>{workspace.notifications.map(notification => <div className={`notif-item${notification.read ? '' : ' unread'}`} key={notification.id} onClick={() => perform(() => api.patch(`/notifications/${notification.id}/read`, {}))}><div className="notif-text">{notification.text}</div></div>)}</div>}</div><button className="btn btn-accent" onClick={() => setModal('project')}>+ New Project</button></div></header>{error && <div className="form-error-banner" style={{ margin: 24 }}>{error}</div>}{projectId ? renderProject() : window.location.pathname === '/dashboard/projects' ? renderProjects() : renderOverview()}</div>
+        <div className="main-area"><header className="topbar"><div className="topbar-title"><span className="eyebrow">Workspace</span><h1>{projectId ? currentProject?.name || 'Project' : window.location.pathname === '/dashboard/projects' ? 'All Projects' : 'Overview'}</h1></div><div className="topbar-actions">                <div className={`search-box${searchOpen ? ' search-open' : ''}`} ref={searchBoxRef}><span className="search-icon" aria-hidden="true">⌕</span><input aria-label="Global search" aria-expanded={searchOpen} aria-controls="global-search-results" aria-activedescendant={selectedSearchIndex >= 0 ? `global-search-result-${selectedSearchIndex}` : undefined} role="combobox" value={search} onFocus={() => setSearchOpen(true)} onClick={() => setSearchOpen(true)} onBlur={event => { if (!searchBoxRef.current?.contains(event.relatedTarget)) setSearchOpen(false); }} onChange={event => { setSearch(event.target.value); setSelectedSearchIndex(-1); }} onKeyDown={handleSearchKeyDown} placeholder="Search projects, tasks, people…" />{search ? <button className="search-clear" aria-label="Clear search" onMouseDown={event => event.preventDefault()} onClick={() => { setSearch(''); setSelectedSearchIndex(-1); searchBoxRef.current?.querySelector('input')?.focus(); }}>×</button> : <kbd className="search-shortcut">{window.navigator.platform?.includes('Mac') ? '⌘ K' : 'Ctrl K'}</kbd>}{renderSearchPanel()}</div><div className="bell-wrap"><button className="bell-btn" onClick={() => setNotificationsOpen(current => !current)}>🔔{unreadCount > 0 && <span className="bell-badge">{unreadCount}</span>}</button>{notificationsOpen && <div className="notif-panel open"><div className="notif-head"><span>Notifications</span><button className="btn btn-ghost btn-sm" onClick={markAllRead}>Mark all read</button></div>{workspace.notifications.map(notification => <div className={`notif-item${notification.read ? '' : ' unread'}`} key={notification.id} onClick={() => perform(() => api.patch(`/notifications/${notification.id}/read`, {}))}><div className="notif-text">{notification.text}</div></div>)}</div>}</div><button className="btn btn-accent" onClick={() => setModal('project')}>+ New Project</button></div></header>{error && <div className="form-error-banner" style={{ margin: 24 }}>{error}</div>}{projectId ? renderProject() : window.location.pathname === '/dashboard/projects' ? renderProjects() : renderOverview()}</div>
       </div>
 
       {modal === 'project' && <Modal title="New Project" onClose={() => setModal(null)}><form onSubmit={createProject}><div className="field"><label>Project name</label><input name="name" required /></div><div className="field"><label>Description</label><textarea name="description" /></div><div className="detail-grid"><div className="field"><label>Start date</label><input type="date" name="startDate" /></div><div className="field"><label>Deadline</label><input type="date" name="deadline" /></div></div><div className="field"><label>Visibility</label><select name="visibility"><option>Team</option><option>Private</option><option>Organization</option></select></div><button className="btn btn-accent btn-block" type="submit">Create Project</button></form></Modal>}
       {modal === 'task-create' && <Modal title="New Task" onClose={() => setModal(null)}><form onSubmit={createTask}><div className="field"><label>Title</label><input name="title" required /></div><div className="field"><label>Description</label><textarea name="description" /></div><div className="detail-grid"><div className="field"><label>Category</label><select name="category"><option>Frontend</option><option>Backend</option><option>Testing</option></select></div><div className="field"><label>Priority</label><select name="priority"><option>Low</option><option selected>Medium</option><option>High</option></select></div>{canManageProject && <div className="field"><label>Assignee</label><select name="assigneeId"><option value="">Unassigned</option>{memberUsers.map(member => <option value={member.id} key={member.id}>{member.name}</option>)}</select></div>}<div className="field"><label>Deadline</label><input type="date" name="deadline" /></div></div><button className="btn btn-accent btn-block" type="submit">Create Task</button></form></Modal>}
-      {modal === 'task' && activeTask && <Modal title={activeTask.title} onClose={() => setModal(null)} wide><span className="eyebrow">{activeTask.category}</span><p className="text-muted" style={{ margin: '12px 0' }}>{activeTask.description}</p><div className="detail-grid"><div className="field"><label>Status</label><select value={activeTask.status} onChange={event => perform(() => api.patch(`/tasks/${activeTask.id}/status`, { status: event.target.value }))}>{STATUSES.map(status => <option key={status}>{status}</option>)}</select></div><div className="detail-block"><label>Priority</label><div className="val">{activeTask.priority}</div></div>{canManageProject ? <div className="field"><label>Assignee</label><select value={activeTask.assigneeId || ''} onChange={event => perform(() => api.patch(`/tasks/${activeTask.id}/assignee`, { assigneeId: event.target.value }))}><option value="">Unassigned</option>{memberUsers.map(member => <option value={member.id} key={member.id}>{member.name}</option>)}</select></div> : <div className="detail-block"><label>Assignee</label><div className="val">{workspace.users.find(item => item.id === activeTask.assigneeId)?.name || '—'}</div></div>}<div className="detail-block"><label>Deadline</label><div className="val">{activeTask.deadline || '—'}</div></div></div><div className="comment-list">{comments.map(comment => <div className="comment-row" key={comment.id}><div className="avatar">{initials(workspace.users.find(item => item.id === comment.authorId)?.name)}</div><div><b>{workspace.users.find(item => item.id === comment.authorId)?.name || 'Unknown'}</b><div>{comment.text}</div></div></div>)}</div><form onSubmit={postComment}><div className="comment-compose"><input name="content" placeholder="Write a comment… use @ to mention" required /><button className="btn btn-accent btn-sm" type="submit">Post</button></div></form></Modal>}
+      {modal === 'task' && activeTask && <Modal title={activeTask.title} onClose={() => setModal(null)} wide><span className="eyebrow">{activeTask.category}</span><p className="text-muted" style={{ margin: '12px 0' }}>{activeTask.description}</p><div className="detail-grid"><div className="field"><label>Status</label><select value={activeTask.status} onChange={event => perform(() => api.patch(`/tasks/${activeTask.id}/status`, { status: event.target.value }))}>{STATUSES.map(status => <option key={status}>{status}</option>)}</select></div><div className="detail-block"><label>Priority</label><div className="val">{activeTask.priority}</div></div>{canManageProject ? <div className="field"><label>Assignee</label><select value={activeTask.assigneeId || ''} onChange={event => perform(() => api.patch(`/tasks/${activeTask.id}/assignee`, { assigneeId: event.target.value }))}><option value="">Unassigned</option>{memberUsers.map(member => <option value={member.id} key={member.id}>{member.name}</option>)}</select></div> : <div className="detail-block"><label>Assignee</label><div className="val">{workspace.users.find(item => item.id === activeTask.assigneeId)?.name || '—'}</div></div>}<div className="detail-block"><label>Deadline</label><div className="val">{activeTask.deadline || '—'}</div></div></div><div className="comment-list">{comments.map(comment => <div className={`comment-row${comment.id === highlightedCommentId ? ' search-comment-highlight' : ''}`} id={`comment-${comment.id}`} key={comment.id}><div className="avatar">{initials(workspace.users.find(item => item.id === comment.authorId)?.name)}</div><div><b>{workspace.users.find(item => item.id === comment.authorId)?.name || 'Unknown'}</b><div>{comment.text}</div></div></div>)}</div><form onSubmit={postComment}><div className="comment-compose"><input name="content" placeholder="Write a comment… use @ to mention" required /><button className="btn btn-accent btn-sm" type="submit">Post</button></div></form></Modal>}
       {modal === 'team' && <Modal title="Manage Team" onClose={() => setModal(null)}>
         <div className="panel-head"><h4>Active members</h4></div>
         <div id="team-current-list" className="mb-16">{projectMembers.map(member => {
@@ -368,6 +569,7 @@ export default function DashboardPage() {
       {modal === 'leave-organization' && selectedOrganization && <Modal title="Leave Organization" onClose={() => setModal(null)} wide><form onSubmit={submitOrganizationLeave}><p className="text-muted">Leave {selectedOrganization.name}? Your organization and project memberships will be removed. Historical project activity and task attribution will be preserved.</p>{managedOrganizationProjects.map(project => <div className="field" key={project.id}><label>Transfer {project.name} management to</label><select name={`manager-${project.id}`} required defaultValue=""><option value="" disabled>Select an eligible project member</option>{project.members.filter(member => member.userId !== user?.id && member.role !== 'Viewer').map(member => <option value={member.userId} key={member.userId}>{workspace.users.find(item => item.id === member.userId)?.name || member.userId}</option>)}</select></div>)}{organizationMembers.find(item => item.user.id === user?.id)?.role === 'Owner' && <div className="field"><label>Transfer organization ownership to</label><select name="ownerTransferUserId" required defaultValue=""><option value="" disabled>Select an active organization member</option>{organizationMembers.filter(item => item.user.id !== user?.id && item.role !== 'Owner').map(item => <option value={item.user.id} key={item.user.id}>{item.user.name} · {item.role}</option>)}</select></div>}{organizationMembers.find(item => item.user.id === user?.id)?.role === 'Admin' && organizationMembers.filter(item => item.role === 'Admin').length === 1 && <div className="field"><label>Promote an organization member to Admin</label><select name="adminTransferUserId" required defaultValue=""><option value="" disabled>Select an active organization member</option>{organizationMembers.filter(item => item.user.id !== user?.id && item.role !== 'Owner').map(item => <option value={item.user.id} key={item.user.id}>{item.user.name} · {item.role}</option>)}</select></div>}<button className="btn btn-accent btn-block" type="submit">Confirm and leave organization</button></form></Modal>}
       {modal === 'file' && <Modal title="Upload File" onClose={() => setModal(null)}><form onSubmit={uploadFile}><div className="field"><label>Choose file</label><input name="file" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.csv,.docx,.xlsx,.pptx" /></div><button className="btn btn-accent btn-block" type="submit">Attach File</button></form></Modal>}
       {modal === 'sprint' && <Modal title="New Sprint" onClose={() => setModal(null)}><form onSubmit={createSprint}><div className="field"><label>Sprint name</label><input name="name" required /></div><div className="detail-grid"><div className="field"><label>Start date</label><input type="date" name="startDate" /></div><div className="field"><label>End date</label><input type="date" name="endDate" /></div></div><div className="field"><label>Tasks</label><div id="ns-task-checklist">{projectTasks.map(task => <label className="checkbox-row" key={task.id}><input type="checkbox" name="taskIds" value={task.id} /> {task.title}</label>)}</div></div><button className="btn btn-accent btn-block" type="submit">Create Sprint</button></form></Modal>}
+      {selectedMember && <Modal title="Member" onClose={() => setSelectedMember(null)}><div className="search-member-card"><div className="avatar">{initials(selectedMember.name)}</div><div><h4>{selectedMember.name}</h4><p className="text-muted">{selectedMember.email}</p></div></div>{selectedMember.organizations.length > 0 && <div className="detail-block"><label>Organizations</label><div className="val">{selectedMember.organizations.join(', ')}</div></div>}{selectedMember.projects?.length > 0 && <div className="detail-block"><label>Projects</label><div className="val">{selectedMember.projectRoles.map(item => `${item.projectName} · ${item.role}`).join(', ')}</div></div>}<div className="detail-block"><label>Role</label><div className="val">{selectedMember.role}</div></div></Modal>}
     </div>
   );
 }

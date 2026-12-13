@@ -12,6 +12,7 @@ const commentSchema = new Schema({
   isHidden: { type: Boolean, default: false }
 }, timestamps);
 commentSchema.index({ task: 1, createdAt: 1 });
+commentSchema.index({ organization: 1, isHidden: 1, createdAt: -1 });
 
 const notificationSchema = new Schema({
   recipient: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
